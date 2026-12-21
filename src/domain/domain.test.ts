@@ -1,3 +1,4 @@
+import { backupDue } from './reminder';
 import { describe, expect, it } from 'vitest';
 import { defaultData } from './library';
 import { suggest, warmups, incrementFor } from './progression';
@@ -159,5 +160,23 @@ describe('extra trainingen', () => {
     const c = checkBackup(JSON.stringify(buildBackup(data)));
     expect(c.data?.templates.list[0].name).toBe('Armen');
     expect(c.data?.plans.C.items.length).toBe(D.plans.C.items.length);
+  });
+});
+
+describe('back-upherinnering', () => {
+  const DAY = 864e5;
+  const s1 = sess('2026-11-01', 'bench', [[60, 8]]);
+  const t0 = s1.startedAt;
+  it('niet zonder trainingen, wel na 4 weken zonder back-up', () => {
+    expect(backupDue({ settings: D.settings, sessions: [] }, t0 + 100 * DAY).due).toBe(false);
+    expect(backupDue({ settings: D.settings, sessions: [s1] }, t0 + 27 * DAY).due).toBe(false);
+    expect(backupDue({ settings: D.settings, sessions: [s1] }, t0 + 29 * DAY)).toEqual({ due: true, days: null });
+  });
+  it('telt vanaf de laatste back-up, respecteert uitstel en "uit"', () => {
+    const st = { ...D.settings, lastBackupAt: t0 + 20 * DAY };
+    expect(backupDue({ settings: st, sessions: [s1] }, t0 + 40 * DAY).due).toBe(false);
+    expect(backupDue({ settings: st, sessions: [s1] }, t0 + 50 * DAY)).toEqual({ due: true, days: 30 });
+    expect(backupDue({ settings: { ...st, backupSnoozeUntil: t0 + 55 * DAY }, sessions: [s1] }, t0 + 50 * DAY).due).toBe(false);
+    expect(backupDue({ settings: { ...st, backupEveryDays: 0 }, sessions: [s1] }, t0 + 99 * DAY).due).toBe(false);
   });
 });

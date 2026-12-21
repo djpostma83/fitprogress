@@ -168,6 +168,9 @@ export function defaultSettings(now = 0): Settings {
     syncAccount: true,
     onboarded: false,
     useC: false,
+    backupEveryDays: 28,
+    lastBackupAt: 0,
+    backupSnoozeUntil: 0,
     updatedAt: now,
   };
 }

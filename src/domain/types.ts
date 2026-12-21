@@ -70,6 +70,12 @@ export interface Settings {
   syncAccount: boolean;
   /** Training C meenemen in de vaste rotatie (A → B → C). */
   useC: boolean;
+  /** Herinnering voor een back-up: om de hoeveel dagen (0 = uit). */
+  backupEveryDays: number;
+  /** Moment van de laatste export (ms), 0 = nog nooit. */
+  lastBackupAt: number;
+  /** Herinnering uitgesteld tot (ms). */
+  backupSnoozeUntil: number;
   /** Welkomstuitleg gezien. */
   onboarded: boolean;
   updatedAt: number;

@@ -2,13 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import type { Equipment } from '../domain/types';
 import { EQUIPMENT_LABEL, LEVEL_LABEL } from '../domain/types';
 import { useApp, updateSettings, importData, wipeAll } from '../state/store';
-import { buildBackup, checkBackup, type ImportCheck } from '../domain/backup';
-import { fmtDate, today } from '../domain/util';
+import { checkBackup, type ImportCheck } from '../domain/backup';
+import { exportBackup, copyBackup } from '../data/exportBackup';
+import { fmtDate, today, ymd } from '../domain/util';
 import { Button, Card, Field, Modal, NumberInput, SectionTitle, Segmented, confirmDialog, toast } from '../components/ui';
 import { canInstall, install, isStandalone, onInstallChange } from '../pwa';
 import { showWelcome } from '../components/Welcome';
-
-type Downloads = { save(r: { filename: string; data: string }): Promise<unknown> } | null;
 
 export function SettingsPage() {
   const st = useApp((s) => s.data.settings);
@@ -17,33 +16,14 @@ export function SettingsPage() {
   const sync = useApp((s) => s.sync);
   const lastSaved = useApp((s) => s.lastSavedAt);
   const saveError = useApp((s) => s.saveError);
-  const [dl, setDl] = useState<Downloads>(null);
   const [check, setCheck] = useState<ImportCheck | null>(null);
   const [installable, setInstallable] = useState(canInstall());
   const file = useRef<HTMLInputElement>(null);
 
-  useEffect(() => { window.claude?.use?.('downloads').then((d) => setDl(d as Downloads)).catch(() => {}); }, []);
   useEffect(() => onInstallChange(() => setInstallable(canInstall())), []);
 
-  const json = () => JSON.stringify(buildBackup(data), null, 2);
-  const filename = `fitprogress-backup-${today()}.json`;
-  const exportFile = async () => {
-    const text = json();
-    if (dl) {
-      try { await dl.save({ filename, data: text }); toast('Back-up opgeslagen', 'accent'); return; }
-      catch (e) { if ((e as { code?: string }).code === 'declined') return; }
-    }
-    try {
-      const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-      const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 2000);
-      toast('Back-up gedownload', 'accent');
-    } catch { toast('Downloaden lukt hier niet. Gebruik "Kopiëren".', 'danger'); }
-  };
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(json()); toast('Back-up gekopieerd naar klembord', 'accent'); }
-    catch { toast('Kopiëren niet toegestaan in deze omgeving.', 'danger'); }
-  };
+  const exportFile = () => exportBackup(data);
+  const copy = () => copyBackup(data);
   const onFile = async (f: File | undefined) => {
     if (!f) return;
     if (f.size > 20 * 1024 * 1024) { toast('Bestand is te groot voor een FitProgress-back-up.', 'danger'); return; }
@@ -125,6 +105,11 @@ export function SettingsPage() {
           <Button onClick={() => file.current?.click()}>Back-up importeren</Button>
           <input ref={file} type="file" accept="application/json,.json" className="sr-only" aria-label="Back-upbestand kiezen" onChange={(e) => onFile(e.target.files?.[0])} />
         </div>
+        <p className="text-[15px]">Laatste back-up: <b>{st.lastBackupAt ? backupAgo(st.lastBackupAt) : 'nog nooit'}</b></p>
+        <Field label="Herinnering voor een back-up op het dashboard">
+          <Segmented label="Back-upherinnering" value={st.backupEveryDays} onChange={(v) => updateSettings({ backupEveryDays: v, backupSnoozeUntil: 0 })}
+            options={[{ value: 0, label: 'Uit' }, { value: 14, label: 'Elke 2 wk' }, { value: 28, label: 'Elke 4 wk' }, { value: 56, label: 'Elke 8 wk' }]} />
+        </Field>
         <p className="text-[13px] text-mute">De back-up bevat je instellingen, schema’s, oefeningen, alle trainingen (gewichten, herhalingen, RIR, notities) en je persoonlijke records.</p>
       </Card>
 
@@ -168,4 +153,9 @@ function Toggle({ label, checked, onChange, hint }: { label: string; checked: bo
       {hint && <p className="text-[13px] text-mute">{hint}</p>}
     </div>
   );
+}
+
+function backupAgo(at: number) {
+  const d = Math.floor((Date.now() - at) / 864e5);
+  return `${fmtDate(ymd(new Date(at)))} (${d === 0 ? 'vandaag' : d === 1 ? 'gisteren' : `${d} dagen geleden`})`;
 }

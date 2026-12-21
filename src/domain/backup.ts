@@ -129,6 +129,7 @@ export function checkBackup(text: string): ImportCheck {
     : [];
   const settings: Settings = { ...defaultSettings(), ...(isObj(raw.settings) ? (raw.settings as Partial<Settings>) : {}) };
   settings.steps = { ...defaultSettings().steps, ...(isObj(raw.settings) && isObj(raw.settings.steps) ? (raw.settings.steps as Settings['steps']) : {}) };
+  for (const k of ['backupEveryDays', 'lastBackupAt', 'backupSnoozeUntil'] as const) if (typeof settings[k] !== 'number' || !Number.isFinite(settings[k]) || settings[k] < 0) settings[k] = defaultSettings()[k];
   if (!['beginner', 'gemiddeld', 'gevorderd'].includes(settings.level)) settings.level = 'gemiddeld';
   return { ok: errors.length === 0, errors, warnings, data: { settings, plans, templates: { list: templates, updatedAt: 0 }, exercises: allEx, sessions }, summary: summarize(sessions, allEx) };
 }

@@ -7,6 +7,9 @@ import { addDays, dayDiff, fmt1, fmtDate, fmtDuration, fmtKg, fmtNum, fmtShort, 
 import { Badge, Button, Card, SectionTitle } from '../components/ui';
 import { primeAudio } from '../components/RestTimer';
 import { WarningList } from '../components/Warnings';
+import { backupDue, snoozeUntil } from '../domain/reminder';
+import { exportBackup } from '../data/exportBackup';
+import { updateSettings } from '../state/store';
 
 export function Dashboard({ go }: { go: (h: string) => void }) {
   const data = useApp((s) => s.data);
@@ -60,6 +63,8 @@ export function Dashboard({ go }: { go: (h: string) => void }) {
         </div>
         {skip.length > 0 && !active && <p className="mt-3 text-sm text-mute">Ingekort tot je {data.settings.availableMinutes} minuten; zonder {skip.length} oefening(en) met lage prioriteit.</p>}
       </section>
+
+      {!active && <BackupReminder />}
 
       {!active && warnings.length > 0 && <div className="mt-4"><WarningList warnings={warnings} /></div>}
 
@@ -163,5 +168,24 @@ function Stat({ label, value, sub, accent }: { label: string; value: string; sub
       <p className={`num mt-1 font-display text-3xl font-semibold ${accent ? 'text-accent' : ''}`}>{value}</p>
       {sub && <p className="text-[13px] text-mute">{sub}</p>}
     </Card>
+  );
+}
+
+function BackupReminder() {
+  const data = useApp((s) => s.data);
+  const { due, days } = backupDue(data);
+  if (!due) return null;
+  return (
+    <section className="mt-4 rounded-2xl border border-warn/40 bg-surface p-4 sm:p-5" aria-label="Back-upherinnering">
+      <h2 className="font-display text-xl font-semibold">Tijd voor een back-up</h2>
+      <p className="mt-1 text-[15px] text-mute">
+        {days == null ? 'Je hebt nog nooit een back-up gemaakt.' : `Je laatste back-up is ${days} dagen oud.`} Je trainingen staan alleen op dit apparaat.
+        Sla het bestand daarna op in iCloud Drive of Google Drive, of mail het naar jezelf.
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button variant="primary" onClick={() => exportBackup(data)}>Back-up maken</Button>
+        <Button variant="ghost" onClick={() => updateSettings({ backupSnoozeUntil: snoozeUntil() })}>Over een week</Button>
+      </div>
+    </section>
   );
 }
