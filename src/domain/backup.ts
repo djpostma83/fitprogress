@@ -1,4 +1,4 @@
-import type { AppData, Exercise, Muscle, Plan, PlanId, Session, SetLog, Settings } from './types';
+import type { AppData, Exercise, Muscle, Plan, PlanId, Session, SessionPlanId, SetLog, Settings, Template } from './types';
 import { MUSCLES } from './types';
 import { defaultData, defaultPlans, defaultSettings, withLibrary } from './library';
 import { recordEvents } from './analytics';
@@ -15,6 +15,7 @@ export function buildBackup(data: AppData) {
     exportedAt: new Date().toISOString(),
     settings: data.settings,
     plans: data.plans,
+    templates: data.templates.list,
     exercises: data.exercises,
     sessions,
     // Afgeleid; bij import opnieuw berekend uit de sessies.
@@ -48,7 +49,7 @@ function cleanSession(x: unknown, exercises: Record<string, Exercise>, errors: s
   if (!isObj(x)) { errors.push(`Training ${i + 1} is geen geldig object.`); return null; }
   const date = str(x.date);
   if (!DATE.test(date)) { errors.push(`Training ${i + 1} heeft een ongeldige datum.`); return null; }
-  const planId: PlanId = x.planId === 'B' ? 'B' : 'A';
+  const planId: SessionPlanId = x.planId === 'B' || x.planId === 'C' || x.planId === 'X' ? x.planId : 'A';
   if (!Array.isArray(x.exercises)) { errors.push(`Training ${i + 1} (${date}) heeft geen oefeningen.`); return null; }
   const exs = x.exercises.filter(isObj).filter((e) => exercises[str(e.exerciseId)]).map((e) => ({
     id: safeId(e.id) || uid(), exerciseId: str(e.exerciseId),
@@ -62,7 +63,7 @@ function cleanSession(x: unknown, exercises: Record<string, Exercise>, errors: s
   const rec = isObj(x.recovery) ? { sleep: num(x.recovery.sleep), energy: num(x.recovery.energy), fatigue: num(x.recovery.fatigue) } : null;
   const startedAt = num(x.startedAt, 0)!;
   return {
-    id: safeId(x.id) || uid(), planId, planName: str(x.planName, planId === 'A' ? 'Kracht' : 'Hypertrofie'), date,
+    id: safeId(x.id) || uid(), planId, planName: str(x.planName, { A: 'Kracht', B: 'Hypertrofie', C: 'Full-body mix', X: 'Vrije training' }[planId]), date,
     startedAt, endedAt: num(x.endedAt), status: 'done', exercises: exs, note: str(x.note), recovery: rec,
     current: 0, updatedAt: num(x.updatedAt, Date.now())!,
   };
@@ -82,13 +83,17 @@ function cleanExercise(x: unknown): Exercise | null {
   };
 }
 
-function cleanPlan(x: unknown, id: PlanId, exercises: Record<string, Exercise>): Plan | null {
-  if (!isObj(x) || !Array.isArray(x.items)) return null;
-  const items = x.items.filter(isObj).filter((it) => exercises[str(it.exerciseId)]).map((it) => ({
+function cleanItems(raw: unknown[], exercises: Record<string, Exercise>) {
+  return raw.filter(isObj).filter((it) => exercises[str(it.exerciseId)]).map((it) => ({
     id: safeId(it.id) || uid(), exerciseId: str(it.exerciseId),
     sets: Math.max(1, Math.min(10, num(it.sets, 3)!)), repMin: Math.max(1, num(it.repMin, 8)!), repMax: Math.max(1, num(it.repMax, 12)!),
     restSec: Math.max(15, Math.min(600, num(it.restSec, 90)!)), warmupSets: Math.max(0, Math.min(4, num(it.warmupSets, 0)!)), priority: num(it.priority, 5)!,
   }));
+}
+
+function cleanPlan(x: unknown, id: PlanId, exercises: Record<string, Exercise>): Plan | null {
+  if (!isObj(x) || !Array.isArray(x.items)) return null;
+  const items = cleanItems(x.items, exercises);
   return { id, name: str(x.name, id === 'A' ? 'Kracht' : 'Hypertrofie'), focus: str(x.focus), items, updatedAt: num(x.updatedAt, Date.now())! };
 }
 
@@ -117,11 +122,15 @@ export function checkBackup(text: string): ImportCheck {
   const plans = {
     A: (isObj(raw.plans) && cleanPlan(raw.plans.A, 'A', allEx)) || (warnings.push('Schema A ontbrak of was ongeldig; standaardschema gebruikt.'), defs.A),
     B: (isObj(raw.plans) && cleanPlan(raw.plans.B, 'B', allEx)) || (warnings.push('Schema B ontbrak of was ongeldig; standaardschema gebruikt.'), defs.B),
+    C: (isObj(raw.plans) && cleanPlan(raw.plans.C, 'C', allEx)) || defs.C,
   };
+  const templates: Template[] = Array.isArray(raw.templates)
+    ? raw.templates.filter(isObj).filter((t) => Array.isArray(t.items)).map((t) => ({ id: safeId(t.id) || uid(), name: str(t.name, 'Vrije training').slice(0, 60), items: cleanItems(t.items as unknown[], allEx), updatedAt: num(t.updatedAt, 0)! }))
+    : [];
   const settings: Settings = { ...defaultSettings(), ...(isObj(raw.settings) ? (raw.settings as Partial<Settings>) : {}) };
   settings.steps = { ...defaultSettings().steps, ...(isObj(raw.settings) && isObj(raw.settings.steps) ? (raw.settings.steps as Settings['steps']) : {}) };
   if (!['beginner', 'gemiddeld', 'gevorderd'].includes(settings.level)) settings.level = 'gemiddeld';
-  return { ok: errors.length === 0, errors, warnings, data: { settings, plans, exercises: allEx, sessions }, summary: summarize(sessions, allEx) };
+  return { ok: errors.length === 0, errors, warnings, data: { settings, plans, templates: { list: templates, updatedAt: 0 }, exercises: allEx, sessions }, summary: summarize(sessions, allEx) };
 }
 
 function summarize(sessions: Session[], exercises: Record<string, Exercise>) {

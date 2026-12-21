@@ -106,7 +106,7 @@ const item = (exerciseId: string, sets: number, repMin: number, repMax: number, 
  * calf raises, zodat ook de kuiten twee keer per week een prikkel krijgen.
  * Buikspieren worden in A indirect getraind (squat en RDL) en in B direct.
  */
-export function defaultPlans(now = 0): Record<'A' | 'B', Plan> {
+export function defaultPlans(now = 0): Record<'A' | 'B' | 'C', Plan> {
   n = 0;
   return {
     A: {
@@ -136,6 +136,20 @@ export function defaultPlans(now = 0): Record<'A' | 'B', Plan> {
         item('cablecrunch', 2, 12, 15, 60, 0, 3),
       ],
     },
+    C: {
+      id: 'C', name: 'Full-body mix', updatedAt: now,
+      focus: 'Optionele derde training: andere varianten in een gemiddeld herhalingsbereik, voor extra volume zonder de zwaarste belasting.',
+      items: [
+        item('hacksquat', 3, 6, 10, 150, 2, 10),
+        item('dbbench', 3, 8, 12, 120, 1, 9),
+        item('dbrow', 3, 8, 12, 120, 0, 9),
+        item('hipthrust', 3, 8, 12, 120, 1, 7),
+        item('ohp', 2, 8, 12, 120, 1, 7),
+        item('lyingcurl', 2, 10, 15, 75, 0, 5),
+        item('facepull', 2, 12, 15, 60, 0, 4),
+        item('cablecurl', 2, 10, 15, 60, 0, 3),
+      ],
+    },
   };
 }
 
@@ -153,12 +167,13 @@ export function defaultSettings(now = 0): Settings {
     vibrate: true,
     syncAccount: true,
     onboarded: false,
+    useC: false,
     updatedAt: now,
   };
 }
 
 export function defaultData(): AppData {
-  return { settings: defaultSettings(), plans: defaultPlans(), exercises: defaultExercises(), sessions: [] };
+  return { settings: defaultSettings(), plans: defaultPlans(), templates: { list: [], updatedAt: 0 }, exercises: defaultExercises(), sessions: [] };
 }
 
 /** Oude/aangepaste data aanvullen met oefeningen die later aan de bibliotheek zijn toegevoegd. */

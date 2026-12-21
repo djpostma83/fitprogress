@@ -10,7 +10,9 @@ export type Equipment = 'barbell' | 'dumbbell' | 'machine' | 'cable' | 'smith' |
 export type BodyPart = 'upper' | 'lower';
 export type Kind = 'compound' | 'isolation';
 export type Level = 'beginner' | 'gemiddeld' | 'gevorderd';
-export type PlanId = 'A' | 'B';
+export type PlanId = 'A' | 'B' | 'C';
+/** 'X' = vrije extra training (geen vast schema). */
+export type SessionPlanId = PlanId | 'X';
 
 export interface Exercise {
   id: string;
@@ -66,6 +68,8 @@ export interface Settings {
   sound: boolean;
   vibrate: boolean;
   syncAccount: boolean;
+  /** Training C meenemen in de vaste rotatie (A → B → C). */
+  useC: boolean;
   /** Welkomstuitleg gezien. */
   onboarded: boolean;
   updatedAt: number;
@@ -120,7 +124,7 @@ export interface Recovery {
 
 export interface Session {
   id: string;
-  planId: PlanId;
+  planId: SessionPlanId;
   planName: string;
   date: string; // YYYY-MM-DD (lokale datum)
   startedAt: number;
@@ -134,9 +138,18 @@ export interface Session {
   deleted?: boolean;
 }
 
+/** Opgeslagen vrije training om later te hergebruiken. */
+export interface Template {
+  id: string;
+  name: string;
+  items: PlanItem[];
+  updatedAt: number;
+}
+
 export interface AppData {
   settings: Settings;
   plans: Record<PlanId, Plan>;
+  templates: { list: Template[]; updatedAt: number };
   exercises: Record<string, Exercise>;
   sessions: Session[];
 }

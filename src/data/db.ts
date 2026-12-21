@@ -1,5 +1,5 @@
 import { openDB, type IDBPDatabase } from 'idb';
-import type { AppData, Exercise, Plan, PlanId, Session, Settings } from '../domain/types';
+import type { AppData, Exercise, Plan, PlanId, Session, Settings, Template } from '../domain/types';
 import { defaultData, defaultPlans, defaultSettings, withLibrary } from '../domain/library';
 import { convertV1Workouts } from '../domain/backup';
 
@@ -11,7 +11,7 @@ import { convertV1Workouts } from '../domain/backup';
 const DB_NAME = 'fitprogress';
 const DB_VERSION = 1;
 
-type Meta = { settings: Settings; plans: Record<PlanId, Plan>; exercises: Record<string, Exercise>; migratedV1: boolean };
+type Meta = { settings: Settings; plans: Record<PlanId, Plan>; templates: { list: Template[]; updatedAt: number }; exercises: Record<string, Exercise>; migratedV1: boolean };
 
 export interface LocalStore {
   persistent: boolean;
@@ -28,12 +28,13 @@ class IdbStore implements LocalStore {
   constructor(db: IDBPDatabase) { this.db = db; }
   async load(): Promise<AppData> {
     const d = defaultData();
-    const [settings, plans, exercises, sessions] = await Promise.all([
-      this.db.get('meta', 'settings'), this.db.get('meta', 'plans'), this.db.get('meta', 'exercises'), this.db.getAll('sessions'),
+    const [settings, plans, exercises, sessions, templates] = await Promise.all([
+      this.db.get('meta', 'settings'), this.db.get('meta', 'plans'), this.db.get('meta', 'exercises'), this.db.getAll('sessions'), this.db.get('meta', 'templates'),
     ]);
     const data: AppData = {
       settings: settings ? { ...defaultSettings(), ...settings, steps: { ...defaultSettings().steps, ...(settings.steps || {}) } } : d.settings,
       plans: plans ? { ...defaultPlans(), ...plans } : d.plans,
+      templates: templates?.list ? templates : d.templates,
       exercises: withLibrary(exercises || {}),
       sessions: sessions || [],
     };

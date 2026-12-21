@@ -1,4 +1,5 @@
-import type { AppData, Exercise, Plan, PlanId, Session, Settings } from '../domain/types';
+import type { AppData, Exercise, Plan, PlanId, Session, Settings, Template } from '../domain/types';
+import { defaultPlans } from '../domain/library';
 import { convertV1Workouts } from '../domain/backup';
 import { defaultSettings } from '../domain/library';
 
@@ -24,6 +25,7 @@ export interface Remote {
   pull(): Promise<{ sure: boolean; data: Partial<AppData> & { sessions: Session[] } }>;
   pushSettings(s: Settings): void;
   pushPlans(p: Record<PlanId, Plan>): void;
+  pushTemplates(t: { list: Template[]; updatedAt: number }): void;
   pushExercises(e: Record<string, Exercise>): void;
   pushSession(s: Session): void;
   onState(cb: (s: SyncState) => void): void;
@@ -78,6 +80,7 @@ function makeRemote(col: Col): Remote {
           const body = x.body as never;
           if (d.id === 'settings') out.settings = body;
           else if (d.id === 'plans') out.plans = body;
+          else if (d.id === 'templates') out.templates = body;
           else if (d.id === 'exercises') out.exercises = body;
           else if (d.id.startsWith('s-')) out.sessions.push(body);
         } else if (d.id.startsWith('w-')) legacy.push(x); // v1-workouts
@@ -91,6 +94,7 @@ function makeRemote(col: Col): Remote {
     },
     pushSettings: (s) => write('settings', s),
     pushPlans: (p) => write('plans', p),
+    pushTemplates: (t) => write('templates', t),
     pushExercises: (e) => write('exercises', e),
     pushSession: (s) => write('s-' + s.id, s, s.status === 'active' ? 1500 : 300),
   };
@@ -98,16 +102,22 @@ function makeRemote(col: Col): Remote {
 
 /** Samenvoegen: per entiteit wint de nieuwste updatedAt. Geeft ook terug wat naar de server moet. */
 export function mergeRemote(local: AppData, remote: Partial<AppData> & { sessions: Session[] }, exercisesWithLib: (e: Record<string, Exercise>) => Record<string, Exercise>) {
-  const toPush: { settings?: boolean; plans?: boolean; exercises?: boolean; sessions: Session[] } = { sessions: [] };
+  const toPush: { settings?: boolean; plans?: boolean; templates?: boolean; exercises?: boolean; sessions: Session[] } = { sessions: [] };
   const data: AppData = { ...local };
   if (remote.settings && (remote.settings.updatedAt || 0) > (local.settings.updatedAt || 0))
     data.settings = { ...defaultSettings(), ...remote.settings, steps: { ...defaultSettings().steps, ...remote.settings.steps } };
   else if ((local.settings.updatedAt || 0) > (remote.settings?.updatedAt || 0)) toPush.settings = true;
 
-  const rpTime = remote.plans ? Math.max(remote.plans.A?.updatedAt || 0, remote.plans.B?.updatedAt || 0) : 0;
-  const lpTime = Math.max(local.plans.A.updatedAt || 0, local.plans.B.updatedAt || 0);
-  if (remote.plans?.A && remote.plans?.B && rpTime > lpTime) data.plans = remote.plans as Record<PlanId, Plan>;
-  else if (lpTime > rpTime) toPush.plans = true;
+  // Per schema (A, B, C) wint de nieuwste versie.
+  const plans = { ...defaultPlans(), ...local.plans };
+  for (const id of ['A', 'B', 'C'] as PlanId[]) {
+    const r = remote.plans?.[id], l = local.plans[id];
+    if (r && (r.updatedAt || 0) > (l?.updatedAt || 0)) plans[id] = r;
+    else if ((l?.updatedAt || 0) > (r?.updatedAt || 0)) toPush.plans = true;
+  }
+  data.plans = plans;
+  if (remote.templates && (remote.templates.updatedAt || 0) > (local.templates.updatedAt || 0)) data.templates = remote.templates;
+  else if ((local.templates.updatedAt || 0) > (remote.templates?.updatedAt || 0)) toPush.templates = true;
 
   if (remote.exercises) {
     const merged = { ...local.exercises };

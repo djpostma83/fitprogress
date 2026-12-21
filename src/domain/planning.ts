@@ -1,4 +1,4 @@
-import type { AppData, Exercise, Muscle, Plan, PlanId, PlanItem, Recovery, Session, SessionExercise, SetLog, Settings } from './types';
+import type { AppData, Exercise, Muscle, Plan, PlanId, PlanItem, Recovery, Session, SessionExercise, SessionPlanId, SetLog, Settings } from './types';
 import { MUSCLES, MUSCLE_LABEL } from './types';
 import { doneSessions, workSets } from './analytics';
 import { suggest, warmups } from './progression';
@@ -48,7 +48,7 @@ export function plannedMuscleSets(plans: Plan[], exercises: Record<string, Exerc
 }
 
 export function planWarnings(data: AppData): Warning[] {
-  const plans = [data.plans.A, data.plans.B];
+  const plans = activePlanIds(data.settings).map((id) => data.plans[id]);
   const out: Warning[] = [];
   const { week, perSession } = plannedMuscleSets(plans, data.exercises);
   for (const k of MUSCLES) {
@@ -87,7 +87,7 @@ export function readinessWarnings(sessions: Session[], recovery: Recovery | null
     if (ws.length >= 6 && zero / ws.length >= 0.5) out.push({ level: 'let-op', text: 'Vorige training ging meer dan de helft van je sets tot falen (RIR 0). Dat geeft veel vermoeidheid; houd vandaag 1–2 herhalingen in reserve.' });
   }
   const recent = done.filter((s) => s.date >= isoDaysAgo(7)).length;
-  if (recent >= 4) out.push({ level: 'hoog', text: `Je hebt de afgelopen 7 dagen al ${recent} keer getraind. Je schema gaat uit van 2 trainingen per week; plan voldoende rust.` });
+  if (recent >= 4) out.push({ level: 'hoog', text: `Je hebt de afgelopen 7 dagen al ${recent} keer getraind. Plan voldoende rust; spieren groeien tijdens herstel, niet tijdens de training.` });
   if (recovery) {
     if (recovery.sleep != null && recovery.sleep <= 2) out.push({ level: 'let-op', text: 'Je hebt slecht geslapen. Train vandaag op RIR 2 en ga niet voor nieuwe records.' });
     if (recovery.fatigue != null && recovery.fatigue >= 4) out.push({ level: 'let-op', text: 'Je voelt je erg vermoeid. Overweeg minder sets of een lichtere training.' });
@@ -97,10 +97,20 @@ export function readinessWarnings(sessions: Session[], recovery: Recovery | null
 }
 function isoDaysAgo(n: number) { const d = new Date(); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
 
-export function nextPlanId(sessions: Session[]): PlanId {
-  const done = doneSessions(sessions);
-  return done.length && done[done.length - 1].planId === 'A' ? 'B' : 'A';
+/** Vaste trainingen in de rotatie: A en B, plus C als die is ingeschakeld. */
+export const activePlanIds = (s: Pick<Settings, 'useC'>): PlanId[] => (s.useC ? ['A', 'B', 'C'] : ['A', 'B']);
+
+/** Volgende vaste training in de rotatie. Vrije extra trainingen tellen niet mee voor de volgorde. */
+export function nextPlanId(sessions: Session[], settings: Pick<Settings, 'useC'>): PlanId {
+  const order = activePlanIds(settings);
+  const last = [...doneSessions(sessions)].reverse().find((s) => s.planId !== 'X');
+  if (!last) return 'A';
+  const i = order.indexOf(last.planId as PlanId);
+  return i < 0 ? 'A' : order[(i + 1) % order.length];
 }
+
+export const sessionTitle = (s: { planId: SessionPlanId; planName: string }) =>
+  s.planId === 'X' ? `Extra training · ${s.planName}` : `Training ${s.planId} · ${s.planName}`;
 
 /** Bouw een sessie-oefening: advies, opwarmsets en vooringevulde werksets. */
 export function buildSessionExercise(ex: Exercise, it: Pick<PlanItem, 'id' | 'sets' | 'repMin' | 'repMax' | 'restSec' | 'warmupSets'>, sessions: Session[], settings: Settings, recovery: Recovery | null): SessionExercise {
@@ -113,6 +123,20 @@ export function buildSessionExercise(ex: Exercise, it: Pick<PlanItem, 'id' | 'se
     ...Array.from({ length: it.sets }, () => ({ id: uid(), kind: 'work' as const, weight: w, reps: sg.reps, rir: null, done: false })),
   ];
   return { id: uid(), exerciseId: ex.id, planItemId: it.id, plannedSets: it.sets, repMin: it.repMin, repMax: it.repMax, restSec: it.restSec, suggestion: sg, sets, note: '' };
+}
+
+/** Vrije extra training op basis van zelf gekozen oefeningen. */
+export function createCustomSession(data: AppData, name: string, items: PlanItem[], recovery: Recovery | null): Session {
+  const now = Date.now();
+  const exs = items.filter((it) => data.exercises[it.exerciseId])
+    .map((it) => buildSessionExercise(data.exercises[it.exerciseId], it, data.sessions, data.settings, recovery));
+  return { id: uid(), planId: 'X', planName: name.trim() || 'Vrije training', date: today(), startedAt: now, endedAt: null, status: 'active', exercises: exs, note: '', recovery, current: 0, updatedAt: now };
+}
+
+/** Standaardinstellingen voor een oefening die aan een vrije training of schema wordt toegevoegd. */
+export function defaultItem(ex: Exercise, s: Settings): PlanItem {
+  const iso = ex.kind === 'isolation';
+  return { id: uid(), exerciseId: ex.id, sets: iso ? 2 : 3, repMin: iso ? 10 : 8, repMax: iso ? 15 : 12, restSec: iso ? s.restIsolation : s.restCompound, warmupSets: iso ? 0 : 1, priority: iso ? 4 : 8 };
 }
 
 export function createSession(data: AppData, planId: PlanId, opts: { recovery: Recovery | null; skipIds: string[] }): Session {

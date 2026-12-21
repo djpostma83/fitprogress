@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { AppData, PlanId, Recovery, Session, SessionExercise, SetLog } from '../domain/types';
-import { MUSCLE_LABEL } from '../domain/types';
-import { useApp, activeSession, startSession, updateActive, finishActive, discardActive, getState } from '../state/store';
-import { estimateMinutes, itemsToSkip, nextPlanId, readinessWarnings, buildSessionExercise } from '../domain/planning';
+import type { AppData, Muscle, PlanId, PlanItem, Recovery, Session, SessionExercise, SetLog } from '../domain/types';
+import { MUSCLES, MUSCLE_LABEL } from '../domain/types';
+import { useApp, activeSession, startSession, startCustomSession, saveTemplate, deleteTemplate, updateActive, finishActive, discardActive, getState } from '../state/store';
+import { activePlanIds, defaultItem, estimateMinutes, itemsToSkip, nextPlanId, readinessWarnings, buildSessionExercise, sessionTitle } from '../domain/planning';
 import { stepFor, TARGET_RIR, warmups } from '../domain/progression';
 import { exerciseHistory, liveRecord, recordEvents, sessionVolume, sessionWorkSets, workSets, prKindLabel } from '../domain/analytics';
-import { fmtDate, fmtKg, fmtNum, mmss, uid, fmtDuration } from '../domain/util';
+import { deepClone, fmtDate, fmtKg, fmtNum, mmss, uid, fmtDuration } from '../domain/util';
 import { Badge, Button, Card, Modal, Segmented, Stepper, confirmDialog, toast, inputCls } from '../components/ui';
 import { primeAudio, startRest, stopRest } from '../components/RestTimer';
 import { WarningList } from '../components/Warnings';
@@ -20,20 +20,30 @@ export function TrainPage({ go }: { go: (h: string) => void }) {
 
 /* ====================== Start ====================== */
 const SCALE = [1, 2, 3, 4, 5];
+type Choice = PlanId | 'X';
 function StartScreen() {
   const data = useApp((s) => s.data);
-  const rec = nextPlanId(data.sessions);
-  const [plan, setPlan] = useState<PlanId>(rec);
+  const rec = nextPlanId(data.sessions, data.settings);
+  const ids = activePlanIds(data.settings);
+  const [choice, setChoice] = useState<Choice>(rec);
   const [minutes, setMinutes] = useState(data.settings.availableMinutes);
   const [recovery, setRecovery] = useState<Recovery>({ sleep: null, energy: null, fatigue: null });
-  const items = data.plans[plan].items;
-  const est = estimateMinutes(items);
-  const over = est > minutes + 3;
   const [shorten, setShorten] = useState(true);
+  const [free, setFree] = useState<{ name: string; items: PlanItem[]; templateId?: string }>({ name: '', items: [] });
+  const isFree = choice === 'X';
+  const items = isFree ? free.items : data.plans[choice].items;
+  const est = estimateMinutes(items);
+  const over = !isFree && est > minutes + 3;
   const skip = over && shorten ? itemsToSkip(items, minutes) : [];
   const estAfter = estimateMinutes(items.filter((i) => !skip.includes(i.id)));
   const hasRec = recovery.sleep != null || recovery.energy != null || recovery.fatigue != null;
   const warnings = readinessWarnings(data.sessions, hasRec ? recovery : null);
+  const start = () => {
+    primeAudio();
+    if (isFree) startCustomSession(free.name || 'Vrije training', free.items, hasRec ? recovery : null);
+    else startSession(choice, hasRec ? recovery : null, skip);
+    scrollTo(0, 0);
+  };
 
   return (
     <div className="space-y-5 pt-4">
@@ -41,12 +51,12 @@ function StartScreen() {
         <h1 className="text-3xl sm:text-4xl">Training starten</h1>
         <p className="mt-1 text-mute">Aanbevolen: Training {rec}. Je vorige gewichten worden alvast ingevuld.</p>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2">
-        {(['A', 'B'] as PlanId[]).map((id) => {
+      <div className={`grid gap-3 ${ids.length === 3 ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'}`}>
+        {ids.map((id) => {
           const p = data.plans[id];
           return (
-            <button key={id} type="button" onClick={() => setPlan(id)} aria-pressed={plan === id}
-              className={`rounded-2xl border-2 p-4 text-left transition ${plan === id ? 'border-accent bg-accent-soft/40' : 'border-line bg-surface hover:border-mute'}`}>
+            <button key={id} type="button" onClick={() => setChoice(id)} aria-pressed={choice === id}
+              className={`rounded-2xl border-2 p-4 text-left transition ${choice === id ? 'border-accent bg-accent-soft/40' : 'border-line bg-surface hover:border-mute'}`}>
               <div className="flex items-center justify-between gap-2">
                 <span className="font-display text-2xl font-semibold">Training {id}</span>
                 {id === rec && <Badge tone="accent">Aanbevolen</Badge>}
@@ -56,21 +66,29 @@ function StartScreen() {
             </button>
           );
         })}
+        <button type="button" onClick={() => setChoice('X')} aria-pressed={isFree}
+          className={`rounded-2xl border-2 border-dashed p-4 text-left transition ${isFree ? 'border-accent bg-accent-soft/40' : 'border-line bg-surface hover:border-mute'}`}>
+          <span className="font-display text-2xl font-semibold">Extra training</span>
+          <div className="font-semibold">Vrij samenstellen</div>
+          <p className="mt-1 text-sm text-mute">Kies zelf je oefeningen. Telt mee in je voortgang, de A/B-volgorde blijft gelijk.</p>
+        </button>
       </div>
 
-      <Card>
-        <h2 className="text-lg">Beschikbare tijd vandaag</h2>
-        <div className="mt-3"><Segmented label="Beschikbare tijd" value={minutes} onChange={setMinutes} options={[45, 60, 75, 90].map((m) => ({ value: m, label: `${m} min` }))} /></div>
-        <p className="mt-3 text-sm text-mute">Geschatte duur: <b className="text-ink">±{Math.round(est)} min</b> inclusief warming-up en rust.</p>
-        {over && (
-          <div className="mt-3 rounded-xl bg-surface2 p-3">
-            <label className="flex items-start gap-3 text-[15px]">
-              <input type="checkbox" checked={shorten} onChange={(e) => setShorten(e.target.checked)} className="mt-1 h-5 w-5 accent-[var(--color-accent)]" />
-              <span>Inkorten tot ±{Math.round(estAfter)} min. {skip.length > 0 && <>Laat vandaag weg: <b>{skip.map((id) => data.exercises[items.find((i) => i.id === id)!.exerciseId]?.name).join(', ')}</b>.</>}</span>
-            </label>
-          </div>
-        )}
-      </Card>
+      {isFree ? <FreeBuilder data={data} value={free} onChange={setFree} /> : (
+        <Card>
+          <h2 className="text-lg">Beschikbare tijd vandaag</h2>
+          <div className="mt-3"><Segmented label="Beschikbare tijd" value={minutes} onChange={setMinutes} options={[45, 60, 75, 90].map((m) => ({ value: m, label: `${m} min` }))} /></div>
+          <p className="mt-3 text-sm text-mute">Geschatte duur: <b className="text-ink">±{Math.round(est)} min</b> inclusief warming-up en rust.</p>
+          {over && (
+            <div className="mt-3 rounded-xl bg-surface2 p-3">
+              <label className="flex items-start gap-3 text-[15px]">
+                <input type="checkbox" checked={shorten} onChange={(e) => setShorten(e.target.checked)} className="mt-1 h-5 w-5 accent-[var(--color-accent)]" />
+                <span>Inkorten tot ±{Math.round(estAfter)} min. {skip.length > 0 && <>Laat vandaag weg: <b>{skip.map((id) => data.exercises[items.find((i) => i.id === id)!.exerciseId]?.name).join(', ')}</b>.</>}</span>
+              </label>
+            </div>
+          )}
+        </Card>
+      )}
 
       <Card>
         <div className="flex items-baseline justify-between gap-2"><h2 className="text-lg">Herstelcheck</h2><span className="text-sm text-mute">optioneel</span></div>
@@ -91,10 +109,101 @@ function StartScreen() {
 
       <WarningList warnings={warnings} />
 
-      <Button variant="primary" size="xl" className="w-full" onClick={() => { primeAudio(); startSession(plan, hasRec ? recovery : null, skip); scrollTo(0, 0); }}>
-        Start Training {plan}
+      <Button variant="primary" size="xl" className="w-full" disabled={isFree && !free.items.length} onClick={start}>
+        {isFree ? (free.items.length ? `Start extra training (${free.items.length} oefeningen)` : 'Kies eerst oefeningen') : `Start Training ${choice}`}
       </Button>
     </div>
+  );
+}
+
+/** Samenstellen van een vrije extra training, met sjablonen om te hergebruiken. */
+function FreeBuilder({ data, value, onChange }: { data: AppData; value: { name: string; items: PlanItem[]; templateId?: string }; onChange: (v: { name: string; items: PlanItem[]; templateId?: string }) => void }) {
+  const [muscle, setMuscle] = useState<Muscle | ''>('');
+  const [pick, setPick] = useState('');
+  const list = Object.values(data.exercises).filter((e) => !e.hidden && (!muscle || e.primary === muscle || e.secondary.includes(muscle))).sort((a, b) => a.name.localeCompare(b.name));
+  const set = (items: PlanItem[]) => onChange({ ...value, items });
+  const patch = (i: number, p: Partial<PlanItem>) => set(value.items.map((x, j) => (j === i ? { ...x, ...p } : x)));
+  const add = (id: string) => { const ex = data.exercises[id]; if (ex) set([...value.items, defaultItem(ex, data.settings)]); setPick(''); };
+  const templates = data.templates.list;
+  const est = estimateMinutes(value.items);
+  const saveAsTemplate = () => {
+    const t = saveTemplate(value.name || 'Vrije training', value.items, value.templateId);
+    onChange({ ...value, name: t.name, templateId: t.id });
+    toast(value.templateId ? 'Sjabloon bijgewerkt' : 'Opgeslagen als sjabloon', 'accent');
+  };
+  return (
+    <Card className="space-y-4">
+      {templates.length > 0 && (
+        <div>
+          <p className="mb-2 text-sm font-semibold">Jouw sjablonen</p>
+          <div className="flex flex-wrap gap-2">
+            {templates.map((t) => (
+              <span key={t.id} className={`flex items-center overflow-hidden rounded-xl border ${value.templateId === t.id ? 'border-accent bg-accent-soft text-accent' : 'border-line bg-surface2'}`}>
+                <button type="button" className="min-h-11 px-3 text-[15px] font-semibold" onClick={() => onChange({ name: t.name, items: deepClone(t.items).map((x) => ({ ...x, id: uid() })), templateId: t.id })}>{t.name}</button>
+                <button type="button" aria-label={`Sjabloon ${t.name} verwijderen`} className="min-h-11 border-l border-line px-3 text-mute hover:text-danger"
+                  onClick={async () => { if (await confirmDialog(`Sjabloon "${t.name}" verwijderen?`, 'Verwijderen', true)) { deleteTemplate(t.id); if (value.templateId === t.id) onChange({ ...value, templateId: undefined }); } }}>×</button>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+      <label className="block">
+        <span className="mb-1 block text-sm font-semibold">Naam (optioneel)</span>
+        <input className={inputCls} value={value.name} maxLength={60} placeholder="Bijv. Armen & schouders" onChange={(e) => onChange({ ...value, name: e.target.value })} />
+      </label>
+      <div>
+        <p className="mb-2 text-sm font-semibold">Oefening toevoegen</p>
+        <div className="grid gap-2 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]">
+          <select aria-label="Filter op spiergroep" className={inputCls} value={muscle} onChange={(e) => setMuscle(e.target.value as Muscle | '')}>
+            <option value="">Alle spiergroepen</option>
+            {MUSCLES.map((m) => <option key={m} value={m}>{MUSCLE_LABEL[m]}</option>)}
+          </select>
+          <select aria-label="Oefening kiezen" className={inputCls} value={pick} onChange={(e) => add(e.target.value)}>
+            <option value="">Kies een oefening om toe te voegen…</option>
+            {list.map((e) => <option key={e.id} value={e.id}>{e.name} · {MUSCLE_LABEL[e.primary]}</option>)}
+          </select>
+        </div>
+      </div>
+      {value.items.length === 0 ? <p className="text-sm text-mute">Nog geen oefeningen gekozen. Tip: een korte extra training van 3–5 oefeningen voor spiergroepen die je extra aandacht wilt geven, bijvoorbeeld armen, schouders of kuiten.</p> : (
+        <ol className="space-y-2">
+          {value.items.map((it, i) => (
+            <li key={it.id} className="rounded-xl bg-surface2 p-3">
+              <div className="flex items-start justify-between gap-2">
+                <b className="min-w-0">{i + 1}. {data.exercises[it.exerciseId]?.name}</b>
+                <div className="flex shrink-0 gap-1">
+                  <button type="button" aria-label="Omhoog" disabled={i === 0} className="h-10 w-10 rounded-lg bg-bg disabled:opacity-30" onClick={() => { const a = [...value.items]; [a[i - 1], a[i]] = [a[i], a[i - 1]]; set(a); }}>↑</button>
+                  <button type="button" aria-label="Omlaag" disabled={i === value.items.length - 1} className="h-10 w-10 rounded-lg bg-bg disabled:opacity-30" onClick={() => { const a = [...value.items]; [a[i + 1], a[i]] = [a[i], a[i + 1]]; set(a); }}>↓</button>
+                  <button type="button" aria-label="Verwijderen" className="h-10 w-10 rounded-lg bg-bg text-danger" onClick={() => set(value.items.filter((_, j) => j !== i))}>×</button>
+                </div>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+                <Mini label="Sets" value={it.sets} min={1} max={8} onChange={(v) => patch(i, { sets: v })} />
+                <Mini label="Min. herh." value={it.repMin} min={1} max={it.repMax} onChange={(v) => patch(i, { repMin: v })} />
+                <Mini label="Max. herh." value={it.repMax} min={it.repMin} max={30} onChange={(v) => patch(i, { repMax: v })} />
+                <Mini label="Rust" value={it.restSec} min={30} max={300} step={15} fmt={mmss} onChange={(v) => patch(i, { restSec: v })} />
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+      {value.items.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-sm text-mute">±{Math.round(est)} min · {value.items.reduce((a, i) => a + i.sets, 0)} werksets</span>
+          <Button size="sm" onClick={saveAsTemplate}>{value.templateId ? 'Sjabloon bijwerken' : 'Opslaan als sjabloon'}</Button>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function Mini({ label, value, min, max, step = 1, fmt = String, onChange }: { label: string; value: number; min: number; max: number; step?: number; fmt?: (n: number) => string; onChange: (v: number) => void }) {
+  return (
+    <span className="flex items-center gap-1" role="group" aria-label={label}>
+      <span className="mr-1 text-mute">{label}</span>
+      <button type="button" aria-label={`${label} lager`} className="h-10 w-10 rounded-lg bg-bg font-semibold" onClick={() => onChange(Math.max(min, value - step))}>−</button>
+      <span className="num w-10 text-center font-semibold">{fmt(value)}</span>
+      <button type="button" aria-label={`${label} hoger`} className="h-10 w-10 rounded-lg bg-bg font-semibold" onClick={() => onChange(Math.min(max, value + step))}>+</button>
+    </span>
   );
 }
 
@@ -121,7 +230,7 @@ function Workout({ session, onFinished }: { session: Session; onFinished: (id: s
       <div className="sticky top-0 z-30 -mx-4 border-b border-line bg-bg/95 px-4 pb-3 pt-2 backdrop-blur sm:-mx-6 sm:px-6">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <div className="truncate font-display text-xl font-semibold">Training {session.planId} · {session.planName}</div>
+            <div className="truncate font-display text-xl font-semibold">{sessionTitle(session)}</div>
             <div className="num text-sm text-mute">{mmss((now - session.startedAt) / 1000)} bezig · {done}/{total} werksets</div>
           </div>
           <Button variant="secondary" onClick={() => setFinishing(true)}>Beëindigen</Button>
@@ -446,7 +555,7 @@ function Summary({ id, onClose }: { id: string; onClose: () => void }) {
       <div>
         <p className="text-accent">Opgeslagen</p>
         <h1 className="text-3xl sm:text-4xl">Goed gedaan!</h1>
-        <p className="mt-1 text-mute">Training {s.planId} · {s.planName} · {fmtDate(s.date)}</p>
+        <p className="mt-1 text-mute">{sessionTitle(s)} · {fmtDate(s.date)}</p>
       </div>
       <div className="grid grid-cols-3 gap-2">
         {[['Duur', fmtDuration(min)], ['Werksets', String(sessionWorkSets(s))], ['Volume', `${fmtNum(Math.round(sessionVolume(s)))} kg`]].map(([l, v]) => (

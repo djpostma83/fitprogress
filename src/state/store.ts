@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
-import type { AppData, Exercise, Plan, PlanId, Recovery, Session, Settings } from '../domain/types';
+import type { AppData, Exercise, Plan, PlanId, PlanItem, Recovery, Session, Settings, Template } from '../domain/types';
 import { defaultData, defaultPlans, withLibrary } from '../domain/library';
-import { createSession } from '../domain/planning';
+import { createCustomSession, createSession } from '../domain/planning';
 import { deepClone } from '../domain/util';
 import { openLocalStore, type LocalStore } from '../data/db';
 import { connectRemote, mergeRemote, type Remote, type SyncState } from '../data/sync';
@@ -73,12 +73,14 @@ export async function startSync() {
     await persist(async (s) => {
       await s.putMeta('settings', data.settings);
       await s.putMeta('plans', data.plans);
+      await s.putMeta('templates', data.templates);
       await s.putMeta('exercises', data.exercises);
       await s.putSessions(data.sessions);
     });
     if (sure) {
       if (toPush.settings) r.pushSettings(data.settings);
       if (toPush.plans) r.pushPlans(data.plans);
+      if (toPush.templates) r.pushTemplates(data.templates);
       if (toPush.exercises) r.pushExercises(customOrEdited(data.exercises));
       toPush.sessions.forEach((s) => r.pushSession(s));
     }
@@ -110,6 +112,22 @@ export function savePlan(plan: Plan) {
 export function resetPlan(id: PlanId) {
   savePlan({ ...defaultPlans()[id], id });
 }
+
+/* ---------------- Sjablonen voor vrije trainingen ---------------- */
+
+function putTemplates(list: Template[]) {
+  const templates = { list, updatedAt: Date.now() };
+  setData({ templates });
+  persist((s) => s.putMeta('templates', templates));
+  remote?.pushTemplates(templates);
+}
+export function saveTemplate(name: string, items: PlanItem[], id?: string) {
+  const t: Template = { id: id || 't' + Date.now().toString(36), name: name.trim() || 'Vrije training', items, updatedAt: Date.now() };
+  const list = state.data.templates.list.some((x) => x.id === t.id) ? state.data.templates.list.map((x) => (x.id === t.id ? t : x)) : [...state.data.templates.list, t];
+  putTemplates(list);
+  return t;
+}
+export function deleteTemplate(id: string) { putTemplates(state.data.templates.list.filter((t) => t.id !== id)); }
 
 export function saveExercise(ex: Exercise) {
   const exercises = { ...state.data.exercises, [ex.id]: { ...ex, updatedAt: Date.now() } };
@@ -143,6 +161,12 @@ export function startSession(planId: PlanId, recovery: Recovery | null, skipIds:
   const cur = activeSession(state);
   if (cur) return cur;
   return putSession(createSession(state.data, planId, { recovery, skipIds }));
+}
+
+export function startCustomSession(name: string, items: PlanItem[], recovery: Recovery | null) {
+  const cur = activeSession(state);
+  if (cur) return cur;
+  return putSession(createCustomSession(state.data, name, items, recovery));
 }
 
 /** Wijzig de actieve training. `immediate` = direct wegschrijven (bijv. na een voltooide set). */
@@ -186,24 +210,28 @@ export async function importData(incoming: AppData, mode: 'replace' | 'merge') {
     const removed = state.data.sessions.filter((s) => !incoming.sessions.some((n) => n.id === s.id)).map((s) => ({ ...s, deleted: true, updatedAt: now }));
     data = {
       settings: { ...incoming.settings, updatedAt: now },
-      plans: { A: { ...incoming.plans.A, updatedAt: now }, B: { ...incoming.plans.B, updatedAt: now } },
+      plans: { A: { ...incoming.plans.A, updatedAt: now }, B: { ...incoming.plans.B, updatedAt: now }, C: { ...incoming.plans.C, updatedAt: now } },
+      templates: { list: incoming.templates.list, updatedAt: now },
       exercises: incoming.exercises,
       sessions: [...incoming.sessions.map((s) => ({ ...s, deleted: false, updatedAt: now })), ...removed],
     };
   } else {
     const ids = new Set(state.data.sessions.filter((s) => !s.deleted).map((s) => s.id));
-    data = { ...state.data, exercises: { ...incoming.exercises, ...state.data.exercises }, sessions: [...state.data.sessions, ...incoming.sessions.filter((s) => !ids.has(s.id)).map((s) => ({ ...s, updatedAt: now }))] };
+    const tIds = new Set(state.data.templates.list.map((t) => t.id));
+    data = { ...state.data, templates: { list: [...state.data.templates.list, ...incoming.templates.list.filter((t) => !tIds.has(t.id))], updatedAt: now }, exercises: { ...incoming.exercises, ...state.data.exercises }, sessions: [...state.data.sessions, ...incoming.sessions.filter((s) => !ids.has(s.id)).map((s) => ({ ...s, updatedAt: now }))] };
   }
   setData(data);
   await persist(async (s) => {
     await s.putMeta('settings', data.settings);
     await s.putMeta('plans', data.plans);
+    await s.putMeta('templates', data.templates);
     await s.putMeta('exercises', data.exercises);
     await s.putSessions(data.sessions);
   });
   if (remote) {
     remote.pushSettings(data.settings);
     remote.pushPlans(data.plans);
+    remote.pushTemplates(data.templates);
     remote.pushExercises(customOrEdited(data.exercises));
     data.sessions.forEach((s) => remote!.pushSession(s));
   }
@@ -214,13 +242,16 @@ export async function wipeAll() {
   const tomb = state.data.sessions.filter((s) => !s.deleted).map((s) => ({ ...s, deleted: true, updatedAt: now }));
   const fresh = defaultData();
   fresh.settings.updatedAt = now;
-  fresh.plans.A.updatedAt = now; fresh.plans.B.updatedAt = now;
+  fresh.plans.A.updatedAt = now; fresh.plans.B.updatedAt = now; fresh.plans.C.updatedAt = now;
+  fresh.templates.updatedAt = now;
   await persist((s) => s.clear());
   setData({ ...fresh, sessions: tomb });
   await persist(async (s) => { await s.putSessions(tomb); });
   if (remote) {
     remote.pushSettings(fresh.settings);
     remote.pushPlans(fresh.plans);
+    remote.pushTemplates(fresh.templates);
+    remote.pushExercises({});
     tomb.forEach((s) => remote!.pushSession(s));
   }
 }

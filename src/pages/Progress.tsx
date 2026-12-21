@@ -3,6 +3,7 @@ import type { AppData, Session, SetLog } from '../domain/types';
 import { MUSCLES, MUSCLE_LABEL } from '../domain/types';
 import { useApp, saveSession, deleteSession } from '../state/store';
 import { currentRecords, doneSessions, exerciseHistory, muscleSets, periodStart, PERIOD_LABEL, prKindLabel, recordEvents, sessionMinutes, sessionVolume, sessionWorkSets, weeks, workSets, type Period } from '../domain/analytics';
+import { sessionTitle } from '../domain/planning';
 import { dayDiff, deepClone, fmt1, fmtDate, fmtDateLong, fmtDuration, fmtKg, fmtNum, fmtShort, today, uid } from '../domain/util';
 import { Badge, Button, Card, Empty, Modal, Segmented, Stepper, confirmDialog, inputCls, toast } from '../components/ui';
 import { TrendChart, WeekBars } from '../components/Charts';
@@ -166,13 +167,13 @@ function Overview({ period }: { period: Period }) {
 function History() {
   const data = useApp((s) => s.data);
   const [open, setOpen] = useState<string | null>(null);
-  const [filter, setFilter] = useState<'all' | 'A' | 'B'>('all');
+  const [filter, setFilter] = useState<'all' | 'A' | 'B' | 'C' | 'X'>('all');
   const recs = useMemo(() => recordEvents(data.sessions, data.exercises), [data]);
   const list = doneSessions(data.sessions).reverse().filter((s) => filter === 'all' || s.planId === filter);
   const sel = data.sessions.find((s) => s.id === open);
   return (
     <div className="mt-4 space-y-3">
-      <Segmented label="Filter" value={filter} onChange={setFilter} options={[{ value: 'all', label: 'Alle' }, { value: 'A', label: 'Training A' }, { value: 'B', label: 'Training B' }]} />
+      <Segmented label="Filter" value={filter} onChange={setFilter} options={[{ value: 'all' as const, label: 'Alle' }, { value: 'A' as const, label: 'A' }, { value: 'B' as const, label: 'B' }, ...(data.settings.useC || data.sessions.some((s) => s.planId === 'C') ? [{ value: 'C' as const, label: 'C' }] : []), { value: 'X' as const, label: 'Extra' }]} />
       {!list.length && <Empty title="Nog geen trainingen opgeslagen" />}
       <ul className="space-y-2">
         {list.map((s) => {
@@ -181,7 +182,7 @@ function History() {
             <li key={s.id}>
               <button type="button" onClick={() => setOpen(s.id)} className="w-full rounded-2xl bg-surface p-4 text-left hover:bg-surface2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <b>{fmtDate(s.date)} · Training {s.planId}</b>
+                  <b>{fmtDate(s.date)} · {s.planId === 'X' ? `Extra: ${s.planName}` : `Training ${s.planId}`}</b>
                   <span className="flex gap-1.5">{n > 0 && <Badge tone="accent">{n} record{n > 1 ? 's' : ''}</Badge>}<Badge>{fmtDuration(sessionMinutes(s))}</Badge></span>
                 </div>
                 <p className="mt-1 text-sm text-mute">{s.exercises.filter((e) => workSets(e).length).map((e) => data.exercises[e.exerciseId]?.name).join(' · ')}</p>
@@ -211,7 +212,7 @@ function SessionDetail({ session, data, onClose }: { session: Session; data: App
     setEdit(false);
   };
   return (
-    <Modal open onClose={onClose} title={`Training ${s.planId} · ${s.planName}`}
+    <Modal open onClose={onClose} title={sessionTitle(s)}
       footer={edit
         ? <><Button variant="ghost" onClick={() => { setDraft(deepClone(session)); setEdit(false); }}>Annuleren</Button><Button variant="primary" disabled={!valid} onClick={save}>Wijzigingen opslaan</Button></>
         : <><Button variant="danger" onClick={async () => { if (await confirmDialog('Deze training definitief verwijderen?', 'Verwijderen', true)) { deleteSession(session.id); onClose(); } }}>Verwijderen</Button><Button onClick={() => setEdit(true)}>Corrigeren</Button><Button variant="primary" onClick={onClose}>Sluiten</Button></>}>

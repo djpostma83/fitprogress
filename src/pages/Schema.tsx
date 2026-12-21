@@ -3,6 +3,7 @@ import type { Equipment, Exercise, Muscle, Plan, PlanId, PlanItem } from '../dom
 import { EQUIPMENT_LABEL, MUSCLES, MUSCLE_LABEL } from '../domain/types';
 import { useApp, savePlan, resetPlan, saveExercise } from '../state/store';
 import { estimateItemMinutes, estimateMinutes, planWarnings } from '../domain/planning';
+import { updateSettings } from '../state/store';
 import { incrementFor } from '../domain/progression';
 import { fmtKg, mmss, uid } from '../domain/util';
 import { Badge, Button, Card, Field, Modal, NumberInput, SectionTitle, Segmented, confirmDialog, inputCls, toast } from '../components/ui';
@@ -33,9 +34,19 @@ export function SchemaPage() {
   return (
     <div className="pt-4">
       <h1 className="text-3xl sm:text-4xl">Trainingsschema</h1>
-      <p className="mt-1 max-w-2xl text-mute">Twee full-body trainingen die elkaar afwisselen. Alles is aan te passen: oefeningen, volgorde, sets, herhalingen, rust en warming-upsets.</p>
+      <p className="mt-1 max-w-2xl text-mute">Full-body trainingen die elkaar afwisselen: A en B, optioneel aangevuld met C. Alles is aan te passen: oefeningen, volgorde, sets, herhalingen, rust en warming-upsets.</p>
 
-      <div className="mt-5"><Segmented label="Kies training" value={pid} onChange={setPid} options={[{ value: 'A', label: `A · ${data.plans.A.name}` }, { value: 'B', label: `B · ${data.plans.B.name}` }]} /></div>
+      <div className="mt-5"><Segmented label="Kies training" value={pid} onChange={setPid} options={(['A', 'B', 'C'] as PlanId[]).map((id) => ({ value: id, label: `${id} · ${data.plans[id].name}${id === 'C' && !data.settings.useC ? ' (uit)' : ''}` }))} /></div>
+
+      {pid === 'C' && (
+        <Card className="mt-4">
+          <label className="flex min-h-11 cursor-pointer items-start gap-3">
+            <input type="checkbox" className="mt-1 h-5 w-5 accent-[var(--color-accent)]" checked={data.settings.useC}
+              onChange={(e) => updateSettings({ useC: e.target.checked, weeklyGoal: e.target.checked ? Math.max(3, data.settings.weeklyGoal) : Math.min(2, data.settings.weeklyGoal) })} />
+            <span><b className="block">Training C opnemen in mijn vaste schema</b><span className="text-sm text-mute">De app wisselt dan A → B → C en je weekdoel wordt 3 trainingen. Plan minstens 48 uur tussen trainingen, bijvoorbeeld maandag, woensdag en vrijdag. Alleen af en toe extra trainen? Kies dan bij Train voor een vrije extra training.</span></span>
+          </label>
+        </Card>
+      )}
 
       <Card className="mt-4">
         <div className="grid gap-3 sm:grid-cols-[1fr_2fr]">
@@ -151,7 +162,7 @@ function ItemEditor({ item, isNew, onClose, onSave }: { item: PlanItem; isNew: b
 function ExerciseEditor({ ex: initial, onClose }: { ex: Exercise; onClose: () => void }) {
   const data = useApp((s) => s.data);
   const [ex, setEx] = useState(initial);
-  const usedIn = (['A', 'B'] as PlanId[]).filter((p) => data.plans[p].items.some((i) => i.exerciseId === ex.id));
+  const usedIn = (['A', 'B', 'C'] as PlanId[]).filter((p) => data.plans[p].items.some((i) => i.exerciseId === ex.id));
   const others = Object.values(data.exercises).filter((e) => e.id !== ex.id && !e.hidden).sort((a, b) => (b.primary === ex.primary ? 1 : 0) - (a.primary === ex.primary ? 1 : 0) || a.name.localeCompare(b.name));
   const valid = ex.name.trim().length >= 2;
   const save = () => {

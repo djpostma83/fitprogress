@@ -3,7 +3,7 @@ import { defaultData } from './library';
 import { suggest, warmups, incrementFor } from './progression';
 import { muscleSets, recordEvents, consistency } from './analytics';
 import { buildBackup, checkBackup } from './backup';
-import { estimateMinutes, itemsToSkip, createSession, planWarnings } from './planning';
+import { estimateMinutes, itemsToSkip, createSession, createCustomSession, planWarnings, nextPlanId, defaultItem } from './planning';
 import type { Recovery, Session } from './types';
 
 const D = defaultData();
@@ -125,5 +125,39 @@ describe('back-up', () => {
     const c = checkBackup(JSON.stringify({ app: 'FitProgress', version: 1, workouts: [{ id: 'abc', date: '2026-12-01', type: 'A', ex: [{ id: 'bench', sets: [{ w: 60, r: 8, rir: 1 }] }] }] }));
     expect(c.ok).toBe(true);
     expect(c.data?.sessions).toHaveLength(1);
+  });
+});
+
+describe('extra trainingen', () => {
+  const withPlan = (s: Session, planId: Session['planId']) => ({ ...s, planId });
+  it('rotatie A → B, en A → B → C als C aan staat', () => {
+    const a = withPlan(sess('2026-12-01', 'bench', [[60, 8]]), 'A');
+    const b = withPlan(sess('2026-12-03', 'bench', [[60, 8]]), 'B');
+    expect(nextPlanId([a], { useC: false })).toBe('B');
+    expect(nextPlanId([a, b], { useC: false })).toBe('A');
+    expect(nextPlanId([a, b], { useC: true })).toBe('C');
+  });
+  it('vrije extra training verstoort de volgorde niet', () => {
+    const a = withPlan(sess('2026-12-01', 'bench', [[60, 8]]), 'A');
+    const x = withPlan(sess('2026-12-02', 'dbcurl', [[12, 12]]), 'X');
+    expect(nextPlanId([a, x], { useC: false })).toBe('B');
+  });
+  it('vrije training krijgt ook advies op basis van eerdere prestaties', () => {
+    const data = { ...D, sessions: [sess('2026-12-01', 'bench', [[60, 10], [60, 10], [60, 10]])] };
+    const item = { ...defaultItem(D.exercises.bench, D.settings), repMin: 8, repMax: 10, sets: 3 };
+    const s = createCustomSession(data, 'Borst extra', [item], null);
+    expect(s.planId).toBe('X');
+    expect(s.planName).toBe('Borst extra');
+    expect(s.exercises[0].suggestion?.weight).toBe(62.5);
+  });
+  it('A + B + C samen geeft geen hoge-belastingswaarschuwing', () => {
+    expect(planWarnings({ ...D, settings: { ...D.settings, useC: true } }).filter((w) => w.level === 'hoog')).toEqual([]);
+    expect(estimateMinutes(D.plans.C.items)).toBeLessThan(76);
+  });
+  it('sjablonen en Training C gaan mee in de back-up', () => {
+    const data = { ...D, templates: { list: [{ id: 't1', name: 'Armen', items: [defaultItem(D.exercises.dbcurl, D.settings)], updatedAt: 1 }], updatedAt: 1 } };
+    const c = checkBackup(JSON.stringify(buildBackup(data)));
+    expect(c.data?.templates.list[0].name).toBe('Armen');
+    expect(c.data?.plans.C.items.length).toBe(D.plans.C.items.length);
   });
 });
