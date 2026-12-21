@@ -6,6 +6,7 @@ import { buildBackup, checkBackup, type ImportCheck } from '../domain/backup';
 import { fmtDate, today } from '../domain/util';
 import { Button, Card, Field, Modal, NumberInput, SectionTitle, Segmented, confirmDialog, toast } from '../components/ui';
 import { canInstall, install, isStandalone, onInstallChange } from '../pwa';
+import { showWelcome } from '../components/Welcome';
 
 type Downloads = { save(r: { filename: string; data: string }): Promise<unknown> } | null;
 
@@ -126,6 +127,7 @@ export function SettingsPage() {
 
       <SectionTitle>App</SectionTitle>
       <Card className="space-y-3">
+        <Button onClick={showWelcome}>Uitleg opnieuw bekijken</Button>
         {isStandalone() ? <p className="text-accent">FitProgress draait als geïnstalleerde app.</p>
           : installable ? <Button variant="primary" onClick={install}>Installeer FitProgress op dit apparaat</Button>
           : <p className="text-[15px] text-mute">Installeren als app (PWA) kan zodra FitProgress op een eigen webadres staat. iPhone: Safari → Deel → “Zet op beginscherm”. Android: Chrome → menu → “App installeren”. Binnen Claude kun je de pagina als bladwijzer op je beginscherm zetten.</p>}

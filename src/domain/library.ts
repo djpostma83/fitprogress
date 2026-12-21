@@ -152,6 +152,7 @@ export function defaultSettings(now = 0): Settings {
     sound: true,
     vibrate: true,
     syncAccount: true,
+    onboarded: false,
     updatedAt: now,
   };
 }

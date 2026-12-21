@@ -66,6 +66,8 @@ export interface Settings {
   sound: boolean;
   vibrate: boolean;
   syncAccount: boolean;
+  /** Welkomstuitleg gezien. */
+  onboarded: boolean;
   updatedAt: number;
 }
 

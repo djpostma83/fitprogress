@@ -7,6 +7,7 @@ import { ProgressPage } from './pages/Progress';
 import { SettingsPage } from './pages/Settings';
 import { RestTimer } from './components/RestTimer';
 import { ConfirmHost, ToastHost } from './components/ui';
+import { Welcome } from './components/Welcome';
 
 const TABS = [
   { id: 'dashboard', label: 'Dashboard', icon: 'M3 12l9-8 9 8M5 10v10h5v-6h4v6h5V10' },
@@ -61,6 +62,7 @@ export function App() {
         ))}
       </nav>
       <RestTimer />
+      <Welcome />
       <ToastHost />
       <ConfirmHost />
     </div>
