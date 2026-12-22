@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { MUSCLES, MUSCLE_LABEL } from '../domain/types';
 import { useApp, activeSession, startSession } from '../state/store';
 import { consistency, doneSessions, exerciseHistory, muscleSets, recordEvents, sessionMinutes, sessionVolume, sessionWorkSets, weeks, prKindLabel } from '../domain/analytics';
-import { activePlanIds, estimateMinutes, itemsToSkip, nextPlanId, plannedMuscleSets, readinessWarnings, sessionTitle } from '../domain/planning';
+import { activePlans as plansFor, activePlanIds, estimateMinutes, itemsToSkip, nextPlanId, plannedMuscleSets, readinessWarnings, sessionTitle } from '../domain/planning';
 import { addDays, dayDiff, fmt1, fmtDate, fmtDuration, fmtKg, fmtNum, fmtShort, today, weekStart } from '../domain/util';
 import { Badge, Button, Card, SectionTitle } from '../components/ui';
 import { primeAudio } from '../components/RestTimer';
@@ -10,16 +10,19 @@ import { WarningList } from '../components/Warnings';
 import { backupDue, snoozeUntil } from '../domain/reminder';
 import { exportBackup } from '../data/exportBackup';
 import { updateSettings } from '../state/store';
+import { LocationSwitch } from '../components/Location';
+import { planItems } from '../domain/library';
 
 export function Dashboard({ go }: { go: (h: string) => void }) {
   const data = useApp((s) => s.data);
   const active = useApp(activeSession);
   const done = useMemo(() => doneSessions(data.sessions), [data.sessions]);
   const next = nextPlanId(data.sessions, data.settings);
-  const activePlans = activePlanIds(data.settings).map((id) => data.plans[id]);
+  const activePlans = plansFor(data);
   const plan = data.plans[next];
-  const skip = itemsToSkip(plan.items, data.settings.availableMinutes);
-  const est = estimateMinutes(plan.items.filter((i) => !skip.includes(i.id)));
+  const items = planItems(plan, data.settings.location);
+  const skip = itemsToSkip(items, data.settings.availableMinutes);
+  const est = estimateMinutes(items.filter((i) => !skip.includes(i.id)));
   const last = done[done.length - 1];
   const ws = weekStart(today());
   const week = done.filter((s) => s.date >= ws);
@@ -32,7 +35,7 @@ export function Dashboard({ go }: { go: (h: string) => void }) {
 
   // Belangrijkste oefeningen: samengestelde oefeningen uit het schema met minstens 2 metingen
   const keyLifts = useMemo(() => {
-    const ids = [...new Set(activePlanIds(data.settings).flatMap((p) => data.plans[p].items).map((i) => i.exerciseId))].filter((id) => data.exercises[id]?.kind === 'compound');
+    const ids = [...new Set(activePlanIds(data.settings).flatMap((p) => [...data.plans[p].items, ...planItems(data.plans[p], 'home')]).map((i) => i.exerciseId))].filter((id) => data.exercises[id]?.kind === 'compound');
     const from = addDays(today(), -55);
     return ids.map((id) => ({ id, h: exerciseHistory(data.sessions, id) })).filter((x) => x.h.length >= 1).map(({ id, h }) => {
       const recent = h.filter((p) => p.date >= from);
@@ -51,8 +54,9 @@ export function Dashboard({ go }: { go: (h: string) => void }) {
         <h1 className="mt-1 text-[34px] sm:text-5xl">{active ? sessionTitle(active) : `Training ${next} · ${plan.name}`}</h1>
         <p className="mt-2 max-w-2xl text-mute">
           {active ? 'Ga verder waar je gebleven was. Al je sets zijn bewaard.'
-            : `${plan.items.length - skip.length} oefeningen · ±${Math.round(est)} min. ${hours == null ? 'Je eerste training: kies gewichten met 2–3 herhalingen in reserve.' : hours < 44 ? `Laatste training ${Math.round(hours)} uur geleden; idealiter wacht je nog ${Math.max(1, Math.round(48 - hours))} uur.` : `Laatste training ${fmtDate(last!.date)}. Je bent hersteld.`}`}
+            : `${data.settings.location === 'home' ? 'Thuis · ' : ''}${items.length - skip.length} oefeningen · ±${Math.round(est)} min. ${hours == null ? 'Je eerste training: kies gewichten met 2–3 herhalingen in reserve.' : hours < 44 ? `Laatste training ${Math.round(hours)} uur geleden; idealiter wacht je nog ${Math.max(1, Math.round(48 - hours))} uur.` : `Laatste training ${fmtDate(last!.date)}. Je bent hersteld.`}`}
         </p>
+        {!active && <div className="mt-4"><LocationSwitch /></div>}
         <div className="mt-5 flex flex-wrap gap-2">
           {active
             ? <Button variant="primary" size="xl" onClick={() => go('train')}>Verder met training</Button>

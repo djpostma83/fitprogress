@@ -1,6 +1,6 @@
 import type { AppData, Exercise, Muscle, Plan, PlanId, Session, SessionPlanId, SetLog, Settings, Template } from './types';
 import { MUSCLES } from './types';
-import { defaultData, defaultPlans, defaultSettings, withLibrary } from './library';
+import { defaultData, defaultPlans, defaultSettings, withLibrary, upgradePlans, PLAN_VERSION } from './library';
 import { recordEvents } from './analytics';
 import { uid } from './util';
 
@@ -65,7 +65,7 @@ function cleanSession(x: unknown, exercises: Record<string, Exercise>, errors: s
   return {
     id: safeId(x.id) || uid(), planId, planName: str(x.planName, { A: 'Kracht', B: 'Hypertrofie', C: 'Full-body mix', X: 'Vrije training' }[planId]), date,
     startedAt, endedAt: num(x.endedAt), status: 'done', exercises: exs, note: str(x.note), recovery: rec,
-    current: 0, updatedAt: num(x.updatedAt, Date.now())!,
+    current: 0, updatedAt: num(x.updatedAt, Date.now())!, ...(x.location === 'home' ? { location: 'home' as const } : {}),
   };
 }
 
@@ -94,7 +94,8 @@ function cleanItems(raw: unknown[], exercises: Record<string, Exercise>) {
 function cleanPlan(x: unknown, id: PlanId, exercises: Record<string, Exercise>): Plan | null {
   if (!isObj(x) || !Array.isArray(x.items)) return null;
   const items = cleanItems(x.items, exercises);
-  return { id, name: str(x.name, id === 'A' ? 'Kracht' : 'Hypertrofie'), focus: str(x.focus), items, updatedAt: num(x.updatedAt, Date.now())! };
+  const homeItems = Array.isArray(x.homeItems) ? cleanItems(x.homeItems, exercises) : defaultPlans()[id].homeItems;
+  return { id, name: str(x.name, { A: 'Kracht', B: 'Hypertrofie', C: 'Full-body mix' }[id]), focus: str(x.focus), items, homeItems, updatedAt: num(x.updatedAt, Date.now())! };
 }
 
 /** Controleert een back-upbestand grondig voordat er iets wordt geïmporteerd. */
@@ -131,7 +132,11 @@ export function checkBackup(text: string): ImportCheck {
   settings.steps = { ...defaultSettings().steps, ...(isObj(raw.settings) && isObj(raw.settings.steps) ? (raw.settings.steps as Settings['steps']) : {}) };
   for (const k of ['backupEveryDays', 'lastBackupAt', 'backupSnoozeUntil'] as const) if (typeof settings[k] !== 'number' || !Number.isFinite(settings[k]) || settings[k] < 0) settings[k] = defaultSettings()[k];
   if (!['beginner', 'gemiddeld', 'gevorderd'].includes(settings.level)) settings.level = 'gemiddeld';
-  return { ok: errors.length === 0, errors, warnings, data: { settings, plans, templates: { list: templates, updatedAt: 0 }, exercises: allEx, sessions }, summary: summarize(sessions, allEx) };
+  if (settings.location !== 'home') settings.location = 'gym';
+  settings.askLocation = settings.askLocation !== false;
+  const up = upgradePlans(plans, num(settings.planVersion, 0)!);
+  settings.planVersion = PLAN_VERSION;
+  return { ok: errors.length === 0, errors, warnings, data: { settings, plans: up.plans, templates: { list: templates, updatedAt: 0 }, exercises: allEx, sessions }, summary: summarize(sessions, allEx) };
 }
 
 function summarize(sessions: Session[], exercises: Record<string, Exercise>) {

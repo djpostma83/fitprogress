@@ -54,6 +54,7 @@ export function Welcome() {
           <p className="mt-4 mb-2 font-semibold">Hoeveel tijd heb je per training?</p>
           <Segmented label="Trainingstijd" value={settings.availableMinutes} onChange={(v) => updateSettings({ availableMinutes: v })} options={[45, 60, 75, 90].map((m) => ({ value: m, label: `${m} min` }))} />
           <p className="mt-3 text-sm text-mute">Wil je vaker trainen? Zet onder <b>Schema</b> een derde vaste training (C) aan, of kies bij <b>Train</b> een vrije extra training.</p>
+          <p className="mt-3 text-sm text-mute">Train je ook thuis? Elke training heeft een <b>sportschool</b>- en een <b>thuis</b>versie (rek, barbell, bank, dumbbells). Bij het opstarten vraagt de app waar je traint.</p>
           <p className="mt-2 text-sm text-mute">Alles is later aan te passen onder <b>Schema</b> en <b>Instellingen</b>: oefeningen, sets, herhalingen en rusttijden.</p>
         </>
       ),

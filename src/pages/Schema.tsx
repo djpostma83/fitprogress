@@ -8,6 +8,10 @@ import { incrementFor } from '../domain/progression';
 import { fmtKg, mmss, uid } from '../domain/util';
 import { Badge, Button, Card, Field, Modal, NumberInput, SectionTitle, Segmented, confirmDialog, inputCls, toast } from '../components/ui';
 import { WarningList } from '../components/Warnings';
+import { LocationSwitch } from '../components/Location';
+import { availableAt, planItems } from '../domain/library';
+import type { Location } from '../domain/types';
+import { LOCATION_LABEL } from '../domain/types';
 
 export function SchemaPage() {
   const data = useApp((s) => s.data);
@@ -16,17 +20,19 @@ export function SchemaPage() {
   const [isNew, setIsNew] = useState(false);
   const [exEdit, setExEdit] = useState<Exercise | null>(null);
   const [q, setQ] = useState('');
+  const [loc, setLoc] = useState<Location>(data.settings.location);
   const plan = data.plans[pid];
-  const est = estimateMinutes(plan.items);
-  const warnings = planWarnings(data);
+  const items = planItems(plan, loc);
+  const est = estimateMinutes(items);
+  const warnings = planWarnings(data, loc);
 
-  const update = (items: PlanItem[], extra: Partial<Plan> = {}) => savePlan({ ...plan, ...extra, items });
+  const update = (next: PlanItem[], extra: Partial<Plan> = {}) => savePlan({ ...plan, ...extra, ...(loc === 'home' ? { homeItems: next } : { items: next }) });
   const move = (i: number, d: number) => {
-    const items = [...plan.items];
+    const next = [...items];
     const j = i + d;
-    if (j < 0 || j >= items.length) return;
-    [items[i], items[j]] = [items[j], items[i]];
-    update(items);
+    if (j < 0 || j >= next.length) return;
+    [next[i], next[j]] = [next[j], next[i]];
+    update(next);
   };
 
   const lib = Object.values(data.exercises).filter((e) => !e.hidden && e.name.toLowerCase().includes(q.toLowerCase())).sort((a, b) => MUSCLES.indexOf(a.primary) - MUSCLES.indexOf(b.primary) || a.name.localeCompare(b.name));
@@ -34,9 +40,10 @@ export function SchemaPage() {
   return (
     <div className="pt-4">
       <h1 className="text-3xl sm:text-4xl">Trainingsschema</h1>
-      <p className="mt-1 max-w-2xl text-mute">Full-body trainingen die elkaar afwisselen: A en B, optioneel aangevuld met C. Alles is aan te passen: oefeningen, volgorde, sets, herhalingen, rust en warming-upsets.</p>
+      <p className="mt-1 max-w-2xl text-mute">Full-body trainingen die elkaar afwisselen: A en B, optioneel aangevuld met C. Elke training heeft een sportschool- en een thuisversie; je voortgang per oefening loopt over beide door. Alles is aan te passen: oefeningen, volgorde, sets, herhalingen, rust en warming-upsets.</p>
 
-      <div className="mt-5"><Segmented label="Kies training" value={pid} onChange={setPid} options={(['A', 'B', 'C'] as PlanId[]).map((id) => ({ value: id, label: `${id} · ${data.plans[id].name}${id === 'C' && !data.settings.useC ? ' (uit)' : ''}` }))} /></div>
+      <div className="mt-5 flex flex-wrap items-center gap-3"><LocationSwitch value={loc} onChange={setLoc} label="Schema voor" /><span className="text-sm text-mute">{loc === 'home' ? 'Je thuisversie: alleen rek, barbell, bank en dumbbells.' : 'Je sportschoolversie.'}</span></div>
+      <div className="mt-3"><Segmented label="Kies training" value={pid} onChange={setPid} options={(['A', 'B', 'C'] as PlanId[]).map((id) => ({ value: id, label: `${id} · ${data.plans[id].name}${id === 'C' && !data.settings.useC ? ' (uit)' : ''}` }))} /></div>
 
       {pid === 'C' && (
         <Card className="mt-4">
@@ -50,18 +57,18 @@ export function SchemaPage() {
 
       <Card className="mt-4">
         <div className="grid gap-3 sm:grid-cols-[1fr_2fr]">
-          <Field label="Naam" htmlFor="pname"><input id="pname" className={inputCls} value={plan.name} onChange={(e) => update(plan.items, { name: e.target.value.slice(0, 40) })} /></Field>
-          <Field label="Focus" htmlFor="pfocus"><input id="pfocus" className={inputCls} value={plan.focus} onChange={(e) => update(plan.items, { focus: e.target.value.slice(0, 200) })} /></Field>
+          <Field label="Naam" htmlFor="pname"><input id="pname" className={inputCls} value={plan.name} onChange={(e) => update(items, { name: e.target.value.slice(0, 40) })} /></Field>
+          <Field label="Focus" htmlFor="pfocus"><input id="pfocus" className={inputCls} value={plan.focus} onChange={(e) => update(items, { focus: e.target.value.slice(0, 200) })} /></Field>
         </div>
         <div className="mt-3 flex flex-wrap gap-2 text-sm">
           <Badge tone={est > data.settings.availableMinutes + 5 ? 'warn' : 'accent'}>±{Math.round(est)} min (beschikbaar: {data.settings.availableMinutes})</Badge>
-          <Badge>{plan.items.length} oefeningen</Badge>
-          <Badge>{plan.items.reduce((a, i) => a + i.sets, 0)} werksets</Badge>
+          <Badge>{items.length} oefeningen</Badge>
+          <Badge>{items.reduce((a, i) => a + i.sets, 0)} werksets</Badge>
         </div>
       </Card>
 
       <ol className="mt-3 space-y-2">
-        {plan.items.map((it, i) => {
+        {items.map((it, i) => {
           const ex = data.exercises[it.exerciseId];
           return (
             <li key={it.id} className="rounded-2xl bg-surface p-3 sm:p-4">
@@ -75,9 +82,9 @@ export function SchemaPage() {
               </div>
               <div className="mt-2 flex flex-wrap gap-1.5 pl-11">
                 <Button size="sm" aria-label="Omhoog" disabled={i === 0} onClick={() => move(i, -1)}>↑</Button>
-                <Button size="sm" aria-label="Omlaag" disabled={i === plan.items.length - 1} onClick={() => move(i, 1)}>↓</Button>
+                <Button size="sm" aria-label="Omlaag" disabled={i === items.length - 1} onClick={() => move(i, 1)}>↓</Button>
                 <Button size="sm" onClick={() => { setEdit({ ...it }); setIsNew(false); }}>Aanpassen</Button>
-                <Button size="sm" variant="danger" onClick={async () => { if (await confirmDialog(`${ex?.name ?? 'Oefening'} uit Training ${pid} verwijderen? Je eerdere prestaties blijven bewaard.`, 'Verwijderen', true)) update(plan.items.filter((x) => x.id !== it.id)); }}>Verwijderen</Button>
+                <Button size="sm" variant="danger" onClick={async () => { if (await confirmDialog(`${ex?.name ?? 'Oefening'} uit Training ${pid} (${LOCATION_LABEL[loc].toLowerCase()}) verwijderen? Je eerdere prestaties blijven bewaard.`, 'Verwijderen', true)) update(items.filter((x) => x.id !== it.id)); }}>Verwijderen</Button>
               </div>
             </li>
           );
@@ -85,7 +92,7 @@ export function SchemaPage() {
       </ol>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button variant="primary" onClick={() => { setEdit({ id: uid(), exerciseId: '', sets: 3, repMin: 8, repMax: 12, restSec: 120, warmupSets: 0, priority: 5 }); setIsNew(true); }}>+ Oefening toevoegen</Button>
-        <Button variant="ghost" onClick={async () => { if (await confirmDialog(`Training ${pid} terugzetten naar het standaardschema?`, 'Terugzetten')) resetPlan(pid); }}>Standaardschema herstellen</Button>
+        <Button variant="ghost" onClick={async () => { if (await confirmDialog(`De ${LOCATION_LABEL[loc].toLowerCase()}versie van Training ${pid} terugzetten naar het standaardschema?`, 'Terugzetten')) resetPlan(pid, loc); }}>Standaardschema herstellen</Button>
       </div>
 
       <SectionTitle>Controle van je schema</SectionTitle>
@@ -107,8 +114,8 @@ export function SchemaPage() {
       </ul>
       </details>
 
-      {edit && <ItemEditor item={edit} isNew={isNew} onClose={() => setEdit(null)} onSave={(it) => {
-        update(isNew ? [...plan.items, it] : plan.items.map((x) => (x.id === it.id ? it : x)));
+      {edit && <ItemEditor item={edit} isNew={isNew} loc={loc} onClose={() => setEdit(null)} onSave={(it) => {
+        update(isNew ? [...items, it] : items.map((x) => (x.id === it.id ? it : x)));
         setEdit(null);
       }} />}
       {exEdit && <ExerciseEditor ex={exEdit} onClose={() => setExEdit(null)} />}
@@ -116,12 +123,12 @@ export function SchemaPage() {
   );
 }
 
-function ItemEditor({ item, isNew, onClose, onSave }: { item: PlanItem; isNew: boolean; onClose: () => void; onSave: (it: PlanItem) => void }) {
+function ItemEditor({ item, isNew, loc, onClose, onSave }: { item: PlanItem; isNew: boolean; loc: Location; onClose: () => void; onSave: (it: PlanItem) => void }) {
   const data = useApp((s) => s.data);
   const [it, setIt] = useState(item);
   const ex = data.exercises[it.exerciseId];
   const valid = !!ex && it.repMin <= it.repMax && it.sets >= 1;
-  const list = Object.values(data.exercises).filter((e) => !e.hidden || e.id === item.exerciseId).sort((a, b) => MUSCLES.indexOf(a.primary) - MUSCLES.indexOf(b.primary) || a.name.localeCompare(b.name));
+  const list = Object.values(data.exercises).filter((e) => (!e.hidden && availableAt(e, loc)) || e.id === item.exerciseId).sort((a, b) => MUSCLES.indexOf(a.primary) - MUSCLES.indexOf(b.primary) || a.name.localeCompare(b.name));
   return (
     <Modal open onClose={onClose} title={isNew ? 'Oefening toevoegen' : 'Oefening aanpassen'}
       footer={<><Button variant="ghost" onClick={onClose}>Annuleren</Button><Button variant="primary" disabled={!valid} onClick={() => onSave(it)}>Opslaan</Button></>}>
@@ -162,7 +169,7 @@ function ItemEditor({ item, isNew, onClose, onSave }: { item: PlanItem; isNew: b
 function ExerciseEditor({ ex: initial, onClose }: { ex: Exercise; onClose: () => void }) {
   const data = useApp((s) => s.data);
   const [ex, setEx] = useState(initial);
-  const usedIn = (['A', 'B', 'C'] as PlanId[]).filter((p) => data.plans[p].items.some((i) => i.exerciseId === ex.id));
+  const usedIn = (['A', 'B', 'C'] as PlanId[]).filter((p) => [...data.plans[p].items, ...planItems(data.plans[p], 'home')].some((i) => i.exerciseId === ex.id));
   const others = Object.values(data.exercises).filter((e) => e.id !== ex.id && !e.hidden).sort((a, b) => (b.primary === ex.primary ? 1 : 0) - (a.primary === ex.primary ? 1 : 0) || a.name.localeCompare(b.name));
   const valid = ex.name.trim().length >= 2;
   const save = () => {

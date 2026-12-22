@@ -1,4 +1,4 @@
-import type { AppData, BodyPart, Equipment, Exercise, Kind, Muscle, Plan, PlanItem, Settings } from './types';
+import type { AppData, BodyPart, Equipment, Exercise, Kind, Location, Muscle, Plan, PlanId, PlanItem, Settings } from './types';
 
 // Ids zijn gelijk aan die van FitProgress v1, zodat oude trainingen blijven kloppen.
 type Def = [id: string, name: string, primary: Muscle, secondary: Muscle[], eq: Equipment, part: BodyPart, kind: Kind, cue: string, extra?: Partial<Exercise>];
@@ -10,7 +10,7 @@ const DEFS: Def[] = [
   ['hacksquat', 'Hack Squat', 'quadriceps', ['bilspieren'], 'machine', 'lower', 'compound', 'Rug tegen het kussen, voeten midden op de plaat, diep zakken met gecontroleerd tempo.'],
   ['smithsquat', 'Smith Machine Squat', 'quadriceps', ['bilspieren'], 'smith', 'lower', 'compound', 'Voeten iets vóór de stang, gecontroleerd zakken tot parallel, krachtig omhoog.'],
   // Horizontaal duwen
-  ['bench', 'Barbell Bench Press', 'borst', ['triceps', 'schouders'], 'barbell', 'upper', 'compound', 'Schouderbladen naar achter en omlaag, voeten stevig op de grond. Stang zakt naar onderkant borst, ellebogen ±45°.'],
+  ['bench', 'Barbell Bench Press', 'borst', ['triceps', 'schouders'], 'barbell', 'upper', 'compound', 'Schouderbladen naar achter en omlaag, voeten stevig op de grond. Stang zakt naar onderkant borst, ellebogen ±45°. Thuis zonder spotter: zet de safety bars net onder borsthoogte.'],
   ['chestpress', 'Chest Press Machine', 'borst', ['triceps', 'schouders'], 'machine', 'upper', 'compound', 'Handgrepen op borsthoogte, schouderbladen tegen de rugleuning, 2 seconden terug.'],
   ['dbbench', 'Dumbbell Bench Press', 'borst', ['triceps', 'schouders'], 'dumbbell', 'upper', 'compound', 'Diepe stretch onderin, dumbbells boven de borst samenbrengen. Gewicht = per dumbbell.'],
   ['smithbench', 'Smith Machine Bench Press', 'borst', ['triceps', 'schouders'], 'smith', 'upper', 'compound', 'Bank zo plaatsen dat de stang op de onderkant van je borst landt. Gecontroleerd zakken.'],
@@ -21,6 +21,7 @@ const DEFS: Def[] = [
   // Horizontaal trekken
   ['cablerow', 'Seated Cable Row', 'rug', ['biceps'], 'cable', 'upper', 'compound', 'Rechte rug, trek de handgreep naar je navel en knijp je schouderbladen samen. Niet zwaaien met je romp.'],
   ['rowmachine', 'Seated Row Machine', 'rug', ['biceps'], 'machine', 'upper', 'compound', 'Borst tegen het kussen, ellebogen langs je lichaam naar achter.'],
+  ['bbrow', 'Barbell Row', 'rug', ['biceps', 'hamstrings'], 'barbell', 'upper', 'compound', 'Heupen naar achter, romp ±45° voorover, neutrale rug. Trek de stang naar je navel en zak gecontroleerd.'],
   ['dbrow', 'One-Arm Dumbbell Row', 'rug', ['biceps'], 'dumbbell', 'upper', 'compound', 'Knie en hand op de bank, trek de dumbbell richting je heup.'],
   // Verticaal trekken
   ['pulldown', 'Lat Pulldown', 'rug', ['biceps'], 'cable', 'upper', 'compound', 'Iets breder dan schouderbreedte, trek naar je bovenborst, ellebogen richting je heupen.'],
@@ -32,6 +33,7 @@ const DEFS: Def[] = [
   ['dbrdl', 'Dumbbell Romanian Deadlift', 'hamstrings', ['bilspieren', 'rug'], 'dumbbell', 'lower', 'compound', 'Dumbbells dicht langs je benen, heupen naar achter, voel de stretch in je hamstrings.'],
   ['smithrdl', 'Smith Machine RDL', 'hamstrings', ['bilspieren', 'rug'], 'smith', 'lower', 'compound', 'Sta iets achter de stang zodat hij langs je benen glijdt; neutrale rug.'],
   // Verticaal duwen
+  ['bbohp', 'Barbell Overhead Press', 'schouders', ['triceps', 'buikspieren'], 'barbell', 'upper', 'compound', 'Staand, stang op je bovenborst, billen en buik aangespannen. Druk recht omhoog en breng je hoofd onder de stang. Niet achterover leunen.'],
   ['shouldermachine', 'Shoulder Press Machine', 'schouders', ['triceps'], 'machine', 'upper', 'compound', 'Handgrepen op schouderhoogte, onderrug tegen de leuning.'],
   ['ohp', 'Seated Dumbbell Shoulder Press', 'schouders', ['triceps'], 'dumbbell', 'upper', 'compound', 'Rugleuning bijna rechtop, dumbbells tot oorhoogte zakken. Gewicht = per dumbbell.'],
   ['smithohp', 'Smith Machine Shoulder Press', 'schouders', ['triceps'], 'smith', 'upper', 'compound', 'Bank rechtop, stang zakt tot kinhoogte.'],
@@ -42,6 +44,7 @@ const DEFS: Def[] = [
   // Triceps
   ['pushdown', 'Cable Triceps Pushdown', 'triceps', [], 'cable', 'upper', 'isolation', 'Ellebogen tegen je zij, alleen je onderarmen bewegen.'],
   ['ohtri', 'Overhead Cable Triceps Extension', 'triceps', [], 'cable', 'upper', 'isolation', 'Ellebogen naast je hoofd, volledige stretch achter je hoofd.'],
+  ['dbohtri', 'Dumbbell Overhead Triceps Extension', 'triceps', [], 'dumbbell', 'upper', 'isolation', 'Eén dumbbell met twee handen achter je hoofd, ellebogen naar voren gericht en stil houden.'],
   ['tricepsmachine', 'Triceps Extension Machine', 'triceps', [], 'machine', 'upper', 'isolation', 'Ellebogen op het kussen, volledig strekken.'],
   // Hamstring-curl
   ['legcurl', 'Seated Leg Curl', 'hamstrings', [], 'machine', 'lower', 'isolation', 'Bovenbeenkussen stevig vast, 2–3 seconden terug.'],
@@ -71,12 +74,12 @@ const GROUPS: string[][] = [
   ['squat', 'legpress', 'hacksquat', 'smithsquat'],
   ['bench', 'chestpress', 'dbbench', 'smithbench'],
   ['incdb', 'incsmith', 'incmachine', 'chestpress'],
-  ['cablerow', 'rowmachine', 'dbrow'],
+  ['cablerow', 'rowmachine', 'dbrow', 'bbrow'],
   ['pulldown', 'assistpull', 'pullup', 'pulldownalt'],
   ['rdl', 'dbrdl', 'smithrdl'],
-  ['shouldermachine', 'ohp', 'smithohp'],
+  ['bbohp', 'shouldermachine', 'ohp', 'smithohp'],
   ['dbcurl', 'cablecurl', 'bicepsmachine'],
-  ['pushdown', 'ohtri', 'tricepsmachine'],
+  ['pushdown', 'ohtri', 'tricepsmachine', 'dbohtri'],
   ['legcurl', 'lyingcurl'],
   ['latraise', 'cablelatraise', 'latraisemachine'],
   ['calf', 'lpcalf', 'seatedcalf', 'lpcalf2'],
@@ -102,11 +105,10 @@ const item = (exerciseId: string, sets: number, repMin: number, repMax: number, 
   ({ id: `p${++n}`, exerciseId, sets, repMin, repMax, restSec, warmupSets, priority });
 
 /**
- * De schema's uit de briefing, met één optimalisatie: Training A krijgt 2 sets
- * calf raises, zodat ook de kuiten twee keer per week een prikkel krijgen.
- * Buikspieren worden in A indirect getraind (squat en RDL) en in B direct.
+ * Sportschool: zware compound-oefeningen met de barbell als basis, machines en kabels
+ * alleen voor isolatiewerk aan het eind. Thuis: squat rek, barbell, bank en dumbbells.
  */
-export function defaultPlans(now = 0): Record<'A' | 'B' | 'C', Plan> {
+export function defaultPlans(now = 0): Record<PlanId, Plan> {
   n = 0;
   return {
     A: {
@@ -115,43 +117,98 @@ export function defaultPlans(now = 0): Record<'A' | 'B' | 'C', Plan> {
       items: [
         item('squat', 3, 5, 8, 150, 3, 10),
         item('bench', 3, 5, 8, 150, 2, 10),
-        item('cablerow', 3, 6, 10, 150, 1, 9),
+        item('bbrow', 3, 6, 10, 120, 1, 9),
         item('rdl', 2, 8, 10, 120, 1, 8),
-        item('shouldermachine', 2, 8, 12, 120, 1, 7),
-        item('dbcurl', 2, 10, 15, 75, 0, 4),
-        item('pushdown', 2, 10, 15, 75, 0, 4),
-        item('calf', 2, 10, 15, 60, 0, 3),
+        item('bbohp', 2, 6, 10, 120, 1, 8),
+        item('dbcurl', 2, 10, 15, 60, 0, 4),
+        item('pushdown', 2, 10, 15, 60, 0, 4),
+      ],
+      homeItems: [
+        item('squat', 3, 5, 8, 150, 3, 10),
+        item('bench', 3, 5, 8, 150, 2, 10),
+        item('bbrow', 3, 6, 10, 120, 1, 9),
+        item('rdl', 2, 8, 10, 120, 1, 8),
+        item('bbohp', 2, 6, 10, 120, 1, 8),
+        item('dbcurl', 2, 10, 15, 60, 0, 4),
       ],
     },
     B: {
       id: 'B', name: 'Hypertrofie', updatedAt: now,
       focus: 'Meer herhalingen en isolatiewerk met kortere rust. Richt zich vooral op spiergroei.',
       items: [
-        item('legpress', 3, 8, 12, 150, 2, 10),
+        item('squat', 3, 8, 12, 120, 2, 10),
+        item('incdb', 3, 8, 12, 120, 1, 9),
         item('pulldown', 3, 8, 12, 120, 1, 9),
-        item('incdb', 3, 8, 12, 120, 2, 9),
-        item('legcurl', 2, 10, 15, 90, 0, 6),
+        item('legcurl', 2, 10, 15, 75, 0, 6),
         item('latraise', 2, 12, 15, 60, 0, 5),
         item('calf', 3, 10, 15, 60, 0, 4),
         item('cablecrunch', 2, 12, 15, 60, 0, 3),
       ],
+      homeItems: [
+        item('squat', 3, 8, 12, 120, 2, 10),
+        item('bbohp', 3, 6, 10, 120, 2, 10),
+        item('rdl', 3, 8, 12, 120, 1, 9),
+        item('bbrow', 3, 8, 12, 120, 1, 9),
+        item('dbbench', 3, 8, 12, 90, 1, 8),
+        item('latraise', 2, 12, 15, 60, 0, 4),
+      ],
     },
     C: {
       id: 'C', name: 'Full-body mix', updatedAt: now,
-      focus: 'Optionele derde training: andere varianten in een gemiddeld herhalingsbereik, voor extra volume zonder de zwaarste belasting.',
+      focus: 'Optionele derde training: de nadruk op heupscharnier, drukken en roeien, voor extra volume zonder de zwaarste squatbelasting.',
       items: [
-        item('hacksquat', 3, 6, 10, 150, 2, 10),
-        item('dbbench', 3, 8, 12, 120, 1, 9),
-        item('dbrow', 3, 8, 12, 120, 0, 9),
-        item('hipthrust', 3, 8, 12, 120, 1, 7),
-        item('ohp', 2, 8, 12, 120, 1, 7),
-        item('lyingcurl', 2, 10, 15, 75, 0, 5),
+        item('rdl', 3, 6, 10, 150, 2, 10),
+        item('bench', 3, 8, 12, 120, 1, 9),
+        item('bbrow', 3, 8, 12, 120, 1, 9),
+        item('bbohp', 3, 6, 10, 120, 1, 8),
+        item('legpress', 2, 10, 15, 90, 0, 6),
+        item('lyingcurl', 2, 10, 15, 60, 0, 5),
         item('facepull', 2, 12, 15, 60, 0, 4),
-        item('cablecurl', 2, 10, 15, 60, 0, 3),
+      ],
+      homeItems: [
+        item('rdl', 3, 6, 10, 150, 2, 10),
+        item('bench', 3, 8, 12, 120, 1, 9),
+        item('bbrow', 3, 8, 12, 120, 1, 9),
+        item('bbohp', 3, 6, 10, 120, 1, 8),
+        item('squat', 2, 8, 12, 120, 1, 7),
+        item('dbohtri', 2, 10, 15, 60, 0, 4),
       ],
     },
   };
 }
+
+/** Uitrusting die thuis beschikbaar is: squat rek, barbell, bank en dumbbells. */
+export const HOME_EQUIPMENT: Equipment[] = ['barbell', 'dumbbell', 'bodyweight'];
+export const availableAt = (ex: Exercise, loc: Location) => loc === 'gym' || HOME_EQUIPMENT.includes(ex.equipment);
+
+/** Oefeningen van een training op de gekozen plek. */
+export const planItems = (p: Plan, loc: Location): PlanItem[] => (loc === 'home' ? p.homeItems ?? defaultPlans()[p.id].homeItems : p.items);
+
+/** De oorspronkelijke (machine-)schema's, om te herkennen of iemand ze nooit heeft aangepast. */
+const OLD_DEFAULT_IDS: Record<PlanId, string> = {
+  A: 'squat,bench,cablerow,rdl,shouldermachine,dbcurl,pushdown,calf',
+  B: 'legpress,pulldown,incdb,legcurl,latraise,calf,cablecrunch',
+  C: 'hacksquat,dbbench,dbrow,hipthrust,ohp,lyingcurl,facepull,cablecurl',
+};
+
+/**
+ * Bestaande gegevens bijwerken: thuisversies toevoegen en ongewijzigde standaardschema's
+ * vervangen door de compound-versie. Aangepaste schema's blijven ongemoeid.
+ */
+export function upgradePlans(plans: Record<PlanId, Plan>, version: number, now = Date.now()): { plans: Record<PlanId, Plan>; changed: PlanId[] } {
+  const defs = defaultPlans(now);
+  const out = { ...plans };
+  const changed: PlanId[] = [];
+  for (const id of ['A', 'B', 'C'] as PlanId[]) {
+    const p = out[id] ?? defs[id];
+    let next = p;
+    if (!Array.isArray(p.homeItems)) next = { ...next, homeItems: defs[id].homeItems, updatedAt: now };
+    if (version < 2 && p.items.map((i) => i.exerciseId).join(',') === OLD_DEFAULT_IDS[id]) next = { ...next, items: defs[id].items, focus: defs[id].focus, updatedAt: now };
+    if (next !== p) { out[id] = next; changed.push(id); }
+  }
+  return { plans: out, changed };
+}
+export const PLAN_VERSION = 2;
 
 export function defaultSettings(now = 0): Settings {
   return {
@@ -168,6 +225,9 @@ export function defaultSettings(now = 0): Settings {
     syncAccount: true,
     onboarded: false,
     useC: false,
+    location: 'gym',
+    askLocation: true,
+    planVersion: 0,
     backupEveryDays: 28,
     lastBackupAt: 0,
     backupSnoozeUntil: 0,

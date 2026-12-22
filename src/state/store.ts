@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import type { AppData, Exercise, Plan, PlanId, PlanItem, Recovery, Session, Settings, Template } from '../domain/types';
-import { defaultData, defaultPlans, withLibrary } from '../domain/library';
+import type { AppData, Exercise, Location, Plan, PlanId, PlanItem, Recovery, Session, Settings, Template } from '../domain/types';
+import { defaultData, defaultPlans, withLibrary, upgradePlans, PLAN_VERSION } from '../domain/library';
 import { createCustomSession, createSession } from '../domain/planning';
 import { deepClone } from '../domain/util';
 import { openLocalStore, type LocalStore } from '../data/db';
@@ -54,6 +54,10 @@ export async function init(hotSession?: Session | null) {
   }
   state = { ...state, ready: true, data, persistent: local.persistent };
   emit();
+  // Schema's bijwerken naar de nieuwste versie (thuisversie, compounds als basis)
+  const up = upgradePlans(data.plans, data.settings.planVersion);
+  if (up.changed.length) { setData({ plans: up.plans }); persist((s) => s.putMeta('plans', up.plans)); }
+  if (data.settings.planVersion < PLAN_VERSION) updateSettings({ planVersion: PLAN_VERSION });
   if (data.settings.syncAccount) startSync();
 }
 
@@ -109,8 +113,10 @@ export function savePlan(plan: Plan) {
   remote?.pushPlans(plans);
 }
 
-export function resetPlan(id: PlanId) {
-  savePlan({ ...defaultPlans()[id], id });
+/** Zet de oefeningen van één plek terug naar de standaard; naam en de andere plek blijven. */
+export function resetPlan(id: PlanId, loc: Location) {
+  const d = defaultPlans()[id], p = state.data.plans[id];
+  savePlan(loc === 'home' ? { ...p, homeItems: d.homeItems } : { ...p, items: d.items, focus: d.focus });
 }
 
 /* ---------------- Sjablonen voor vrije trainingen ---------------- */
@@ -160,7 +166,7 @@ function debouncedPersist(s2: Session) {
 export function startSession(planId: PlanId, recovery: Recovery | null, skipIds: string[]) {
   const cur = activeSession(state);
   if (cur) return cur;
-  return putSession(createSession(state.data, planId, { recovery, skipIds }));
+  return putSession(createSession(state.data, planId, { recovery, skipIds, location: state.data.settings.location }));
 }
 
 export function startCustomSession(name: string, items: PlanItem[], recovery: Recovery | null) {

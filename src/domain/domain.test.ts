@@ -1,4 +1,5 @@
 import { backupDue } from './reminder';
+import { availableAt, defaultPlans, planItems, upgradePlans, HOME_EQUIPMENT } from './library';
 import { describe, expect, it } from 'vitest';
 import { defaultData } from './library';
 import { suggest, warmups, incrementFor } from './progression';
@@ -178,5 +179,47 @@ describe('back-upherinnering', () => {
     expect(backupDue({ settings: st, sessions: [s1] }, t0 + 50 * DAY)).toEqual({ due: true, days: 30 });
     expect(backupDue({ settings: { ...st, backupSnoozeUntil: t0 + 55 * DAY }, sessions: [s1] }, t0 + 50 * DAY).due).toBe(false);
     expect(backupDue({ settings: { ...st, backupEveryDays: 0 }, sessions: [s1] }, t0 + 99 * DAY).due).toBe(false);
+  });
+});
+
+describe('thuis en sportschool', () => {
+  const plans = defaultPlans();
+  it('thuisversies bevatten alleen rek/barbell/bank/dumbbells en de gekozen compounds', () => {
+    for (const p of Object.values(plans)) for (const it of p.homeItems) expect(HOME_EQUIPMENT).toContain(D.exercises[it.exerciseId].equipment);
+    const homeIds = new Set(Object.values(plans).flatMap((p) => p.homeItems.map((i) => i.exerciseId)));
+    for (const id of ['squat', 'rdl', 'bench', 'bbohp', 'bbrow']) expect(homeIds.has(id)).toBe(true);
+    expect(homeIds.has('deadlift')).toBe(false);
+  });
+  it('sportschool begint met barbell-compounds; machines alleen voor isolatie', () => {
+    for (const p of Object.values(plans)) {
+      expect(D.exercises[p.items[0].exerciseId].kind).toBe('compound');
+      expect(p.items.filter((i) => ['machine', 'smith'].includes(D.exercises[i.exerciseId].equipment) && D.exercises[i.exerciseId].kind === 'compound').length).toBeLessThanOrEqual(1);
+    }
+    expect(plans.A.items.map((i) => i.exerciseId)).toContain('bbohp');
+  });
+  it('sessie op locatie: thuis krijgt thuisoefeningen en een titel met "thuis"', () => {
+    const s = createSession(D, 'B', { recovery: null, skipIds: [], location: 'home' });
+    expect(s.location).toBe('home');
+    expect(s.exercises.map((e) => e.exerciseId)).toEqual(plans.B.homeItems.map((i) => i.exerciseId));
+    expect(s.exercises.every((e) => availableAt(D.exercises[e.exerciseId], 'home'))).toBe(true);
+  });
+  it('voortgang loopt door tussen thuis en sportschool (zelfde oefening)', () => {
+    const data = { ...D, sessions: [sess('2026-12-01', 'squat', [[80, 8], [80, 8], [80, 8]])] };
+    const s = createSession(data, 'A', { recovery: null, skipIds: [], location: 'home' });
+    expect(s.exercises.find((e) => e.exerciseId === 'squat')!.suggestion?.previousWeight).toBe(80);
+  });
+  it('upgrade: ongewijzigde oude schema\'s worden compound-schema\'s, aangepaste blijven', () => {
+    const old = (ids: string, id: 'A' | 'B' | 'C') => ({ id, name: 'x', focus: '', updatedAt: 1, items: ids.split(',').map((e, i) => ({ id: 'o' + i, exerciseId: e, sets: 3, repMin: 8, repMax: 12, restSec: 90, warmupSets: 0, priority: 5 })) }) as unknown as typeof plans.A;
+    const input = { A: old('squat,bench,cablerow,rdl,shouldermachine,dbcurl,pushdown,calf', 'A'), B: old('legpress,bench', 'B'), C: old('hacksquat,dbbench,dbrow,hipthrust,ohp,lyingcurl,facepull,cablecurl', 'C') };
+    const up = upgradePlans(input, 0, 5);
+    expect(up.plans.A.items.map((i) => i.exerciseId)).toEqual(plans.A.items.map((i) => i.exerciseId));
+    expect(up.plans.B.items.map((i) => i.exerciseId)).toEqual(['legpress', 'bench']);
+    expect(up.plans.B.homeItems.length).toBeGreaterThan(0);
+    expect(planItems(input.B, 'home').length).toBeGreaterThan(0);
+    expect(upgradePlans(up.plans, 2).changed).toEqual([]);
+  });
+  it('thuisschema\'s passen binnen 75 minuten en geven geen hoge belasting', () => {
+    for (const p of Object.values(plans)) { expect(estimateMinutes(p.items)).toBeLessThan(76); expect(estimateMinutes(p.homeItems)).toBeLessThan(76); }
+    expect(planWarnings({ ...D, settings: { ...D.settings, location: 'home', useC: true } }).filter((w) => w.level === 'hoog')).toEqual([]);
   });
 });

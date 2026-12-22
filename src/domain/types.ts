@@ -7,6 +7,9 @@ export type Muscle =
   | 'quadriceps' | 'hamstrings' | 'bilspieren' | 'kuiten' | 'buikspieren';
 
 export type Equipment = 'barbell' | 'dumbbell' | 'machine' | 'cable' | 'smith' | 'bodyweight';
+/** Waar je traint: in de sportschool of thuis. */
+export type Location = 'gym' | 'home';
+export const LOCATION_LABEL: Record<Location, string> = { gym: 'Sportschool', home: 'Thuis' };
 export type BodyPart = 'upper' | 'lower';
 export type Kind = 'compound' | 'isolation';
 export type Level = 'beginner' | 'gemiddeld' | 'gevorderd';
@@ -51,7 +54,10 @@ export interface Plan {
   id: PlanId;
   name: string;
   focus: string;
+  /** Oefeningen in de sportschool. */
   items: PlanItem[];
+  /** Oefeningen thuis (squat rek, barbell, bank, dumbbells). */
+  homeItems: PlanItem[];
   updatedAt: number;
 }
 
@@ -70,6 +76,12 @@ export interface Settings {
   syncAccount: boolean;
   /** Training C meenemen in de vaste rotatie (A → B → C). */
   useC: boolean;
+  /** Laatst gekozen trainingsplek. */
+  location: Location;
+  /** Bij het opstarten vragen waar je traint. */
+  askLocation: boolean;
+  /** Versie van de standaardschema's waarnaar al is bijgewerkt. */
+  planVersion: number;
   /** Herinnering voor een back-up: om de hoeveel dagen (0 = uit). */
   backupEveryDays: number;
   /** Moment van de laatste export (ms), 0 = nog nooit. */
@@ -140,6 +152,8 @@ export interface Session {
   note: string;
   recovery: Recovery | null;
   current: number; // index van de oefening die open staat
+  /** Waar de training plaatsvond (ontbreekt bij oudere trainingen = sportschool). */
+  location?: Location;
   updatedAt: number;
   deleted?: boolean;
 }

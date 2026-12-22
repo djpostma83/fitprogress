@@ -8,6 +8,7 @@ import { SettingsPage } from './pages/Settings';
 import { RestTimer } from './components/RestTimer';
 import { ConfirmHost, ToastHost } from './components/ui';
 import { Welcome } from './components/Welcome';
+import { LocationPrompt } from './components/Location';
 
 const TABS = [
   { id: 'dashboard', label: 'Dashboard', icon: 'M3 12l9-8 9 8M5 10v10h5v-6h4v6h5V10' },
@@ -63,6 +64,7 @@ export function App() {
       </nav>
       <RestTimer />
       <Welcome />
+      <LocationPrompt />
       <ToastHost />
       <ConfirmHost />
     </div>

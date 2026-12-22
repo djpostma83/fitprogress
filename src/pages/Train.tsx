@@ -9,6 +9,9 @@ import { deepClone, fmtDate, fmtKg, fmtNum, mmss, uid, fmtDuration } from '../do
 import { Badge, Button, Card, Modal, Segmented, Stepper, confirmDialog, toast, inputCls } from '../components/ui';
 import { primeAudio, startRest, stopRest } from '../components/RestTimer';
 import { WarningList } from '../components/Warnings';
+import { LocationSwitch } from '../components/Location';
+import { availableAt, planItems } from '../domain/library';
+import type { Location } from '../domain/types';
 
 export function TrainPage({ go }: { go: (h: string) => void }) {
   const active = useApp(activeSession);
@@ -31,7 +34,8 @@ function StartScreen() {
   const [shorten, setShorten] = useState(true);
   const [free, setFree] = useState<{ name: string; items: PlanItem[]; templateId?: string }>({ name: '', items: [] });
   const isFree = choice === 'X';
-  const items = isFree ? free.items : data.plans[choice].items;
+  const loc = data.settings.location;
+  const items = isFree ? free.items : planItems(data.plans[choice], loc);
   const est = estimateMinutes(items);
   const over = !isFree && est > minutes + 3;
   const skip = over && shorten ? itemsToSkip(items, minutes) : [];
@@ -50,10 +54,13 @@ function StartScreen() {
       <div>
         <h1 className="text-3xl sm:text-4xl">Training starten</h1>
         <p className="mt-1 text-mute">Aanbevolen: Training {rec}. Je vorige gewichten worden alvast ingevuld.</p>
+        <div className="mt-3"><LocationSwitch /></div>
+        {loc === 'home' && <p className="mt-2 text-sm text-mute">Thuisversie: alleen oefeningen met je rek, barbell, bank en dumbbells.</p>}
       </div>
       <div className={`grid gap-3 ${ids.length === 3 ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'}`}>
         {ids.map((id) => {
           const p = data.plans[id];
+          const pi = planItems(p, loc);
           return (
             <button key={id} type="button" onClick={() => setChoice(id)} aria-pressed={choice === id}
               className={`rounded-2xl border-2 p-4 text-left transition ${choice === id ? 'border-accent bg-accent-soft/40' : 'border-line bg-surface hover:border-mute'}`}>
@@ -62,7 +69,7 @@ function StartScreen() {
                 {id === rec && <Badge tone="accent">Aanbevolen</Badge>}
               </div>
               <div className="font-semibold">{p.name}</div>
-              <p className="mt-1 text-sm text-mute">{p.items.length} oefeningen · ±{Math.round(estimateMinutes(p.items))} min</p>
+              <p className="mt-1 text-sm text-mute">{pi.length} oefeningen · ±{Math.round(estimateMinutes(pi))} min</p>
             </button>
           );
         })}
@@ -74,7 +81,7 @@ function StartScreen() {
         </button>
       </div>
 
-      {isFree ? <FreeBuilder data={data} value={free} onChange={setFree} /> : (
+      {isFree ? <FreeBuilder data={data} loc={loc} value={free} onChange={setFree} /> : (
         <Card>
           <h2 className="text-lg">Beschikbare tijd vandaag</h2>
           <div className="mt-3"><Segmented label="Beschikbare tijd" value={minutes} onChange={setMinutes} options={[45, 60, 75, 90].map((m) => ({ value: m, label: `${m} min` }))} /></div>
@@ -117,10 +124,10 @@ function StartScreen() {
 }
 
 /** Samenstellen van een vrije extra training, met sjablonen om te hergebruiken. */
-function FreeBuilder({ data, value, onChange }: { data: AppData; value: { name: string; items: PlanItem[]; templateId?: string }; onChange: (v: { name: string; items: PlanItem[]; templateId?: string }) => void }) {
+function FreeBuilder({ data, loc, value, onChange }: { data: AppData; loc: Location; value: { name: string; items: PlanItem[]; templateId?: string }; onChange: (v: { name: string; items: PlanItem[]; templateId?: string }) => void }) {
   const [muscle, setMuscle] = useState<Muscle | ''>('');
   const [pick, setPick] = useState('');
-  const list = Object.values(data.exercises).filter((e) => !e.hidden && (!muscle || e.primary === muscle || e.secondary.includes(muscle))).sort((a, b) => a.name.localeCompare(b.name));
+  const list = Object.values(data.exercises).filter((e) => !e.hidden && availableAt(e, loc) && (!muscle || e.primary === muscle || e.secondary.includes(muscle))).sort((a, b) => a.name.localeCompare(b.name));
   const set = (items: PlanItem[]) => onChange({ ...value, items });
   const patch = (i: number, p: Partial<PlanItem>) => set(value.items.map((x, j) => (j === i ? { ...x, ...p } : x)));
   const add = (id: string) => { const ex = data.exercises[id]; if (ex) set([...value.items, defaultItem(ex, data.settings)]); setPick(''); };
@@ -258,7 +265,7 @@ function Workout({ session, onFinished }: { session: Session; onFinished: (id: s
         <Button className="flex-1" disabled={idx >= session.exercises.length - 1} onClick={() => goTo(idx + 1)}>Volgende →</Button>
       </div>
 
-      <AddExercise open={adding} onClose={() => setAdding(false)} data={data} />
+      <AddExercise open={adding} onClose={() => setAdding(false)} data={data} loc={session.location ?? 'gym'} />
       <FinishModal open={finishing} onClose={() => setFinishing(false)} session={session} onFinished={onFinished} />
     </div>
   );
@@ -328,7 +335,7 @@ function ExerciseLogger({ data, session, index, onNext }: { data: AppData; sessi
     toast(`Gewisseld naar ${nex.name}. Prestaties worden apart bijgehouden.`);
   };
 
-  const alts = ex.alternatives.map((id) => data.exercises[id]).filter((a) => a && !a.hidden);
+  const alts = ex.alternatives.map((id) => data.exercises[id]).filter((a) => a && !a.hidden && availableAt(a, session.location ?? 'gym'));
 
   return (
     <div className="mt-4 space-y-3">
@@ -496,9 +503,9 @@ function ActiveSet({ n, set, step, assisted, onChange, onDone, onUndo, onCancel 
   );
 }
 
-function AddExercise({ open, onClose, data }: { open: boolean; onClose: () => void; data: AppData }) {
+function AddExercise({ open, onClose, data, loc }: { open: boolean; onClose: () => void; data: AppData; loc: Location }) {
   const [id, setId] = useState('');
-  const list = Object.values(data.exercises).filter((e) => !e.hidden).sort((a, b) => a.name.localeCompare(b.name));
+  const list = Object.values(data.exercises).filter((e) => !e.hidden && availableAt(e, loc)).sort((a, b) => a.name.localeCompare(b.name));
   const add = () => {
     const ex = data.exercises[id];
     if (!ex) return;

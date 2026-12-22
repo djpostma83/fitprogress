@@ -57,6 +57,8 @@ export function SettingsPage() {
         <Field label="Trainingen per week (doel)">
           <Segmented label="Weekdoel" value={st.weeklyGoal} onChange={(v) => updateSettings({ weeklyGoal: v })} options={[1, 2, 3, 4].map((n) => ({ value: n, label: `${n}×` }))} />
         </Field>
+        <Toggle label="Bij het opstarten vragen: thuis of sportschool" checked={st.askLocation} onChange={(v) => updateSettings({ askLocation: v })}
+          hint={`Nu ingesteld: ${st.location === 'home' ? 'thuis' : 'sportschool'}. Je kunt ook wisselen op het dashboard, bij Train en bij Schema.`} />
         <Toggle label="Training C in vaste rotatie (A → B → C)" checked={st.useC}
           onChange={(v) => updateSettings({ useC: v, weeklyGoal: v ? Math.max(3, st.weeklyGoal) : Math.min(2, st.weeklyGoal) })}
           hint="Voor 3 trainingen per week. Training C pas je aan onder Schema. Voor een losse extra training hoef je dit niet aan te zetten: kies dan bij Train voor ‘Extra training’." />

@@ -1,8 +1,9 @@
-import type { AppData, Exercise, Muscle, Plan, PlanId, PlanItem, Recovery, Session, SessionExercise, SessionPlanId, SetLog, Settings } from './types';
+import type { AppData, Exercise, Location, Muscle, PlanId, PlanItem, Recovery, Session, SessionExercise, SessionPlanId, SetLog, Settings } from './types';
 import { MUSCLES, MUSCLE_LABEL } from './types';
 import { doneSessions, workSets } from './analytics';
 import { suggest, warmups } from './progression';
 import { fmt1, today, uid } from './util';
+import { planItems } from './library';
 
 const WORK_SET_SEC = 45;  // uitvoering van een werkset
 const WARMUP_SEC = 75;    // opwarmset incl. korte pauze
@@ -31,7 +32,7 @@ export function itemsToSkip(items: PlanItem[], minutes: number): string[] {
 export interface Warning { level: 'info' | 'let-op' | 'hoog'; text: string }
 
 /** Wekelijkse werksets per spier volgens het schema (primair 1, secundair 0,5). */
-export function plannedMuscleSets(plans: Plan[], exercises: Record<string, Exercise>) {
+export function plannedMuscleSets(plans: { id: string; items: PlanItem[] }[], exercises: Record<string, Exercise>) {
   const m = Object.fromEntries(MUSCLES.map((k) => [k, 0])) as Record<Muscle, number>;
   const perSession: Record<string, Record<Muscle, number>> = {};
   for (const p of plans) {
@@ -47,8 +48,12 @@ export function plannedMuscleSets(plans: Plan[], exercises: Record<string, Exerc
   return { week: m, perSession };
 }
 
-export function planWarnings(data: AppData): Warning[] {
-  const plans = activePlanIds(data.settings).map((id) => data.plans[id]);
+/** De actieve trainingen met de oefeningen voor de gekozen plek. */
+export const activePlans = (data: AppData, loc: Location = data.settings.location) =>
+  activePlanIds(data.settings).map((id) => ({ id, name: data.plans[id].name, items: planItems(data.plans[id], loc) }));
+
+export function planWarnings(data: AppData, loc: Location = data.settings.location): Warning[] {
+  const plans = activePlans(data, loc);
   const out: Warning[] = [];
   const { week, perSession } = plannedMuscleSets(plans, data.exercises);
   for (const k of MUSCLES) {
@@ -109,8 +114,8 @@ export function nextPlanId(sessions: Session[], settings: Pick<Settings, 'useC'>
   return i < 0 ? 'A' : order[(i + 1) % order.length];
 }
 
-export const sessionTitle = (s: { planId: SessionPlanId; planName: string }) =>
-  s.planId === 'X' ? `Extra training · ${s.planName}` : `Training ${s.planId} · ${s.planName}`;
+export const sessionTitle = (s: { planId: SessionPlanId; planName: string; location?: Location }) =>
+  (s.planId === 'X' ? `Extra training · ${s.planName}` : `Training ${s.planId} · ${s.planName}`) + (s.location === 'home' ? ' · thuis' : '');
 
 /** Bouw een sessie-oefening: advies, opwarmsets en vooringevulde werksets. */
 export function buildSessionExercise(ex: Exercise, it: Pick<PlanItem, 'id' | 'sets' | 'repMin' | 'repMax' | 'restSec' | 'warmupSets'>, sessions: Session[], settings: Settings, recovery: Recovery | null): SessionExercise {
@@ -126,11 +131,11 @@ export function buildSessionExercise(ex: Exercise, it: Pick<PlanItem, 'id' | 'se
 }
 
 /** Vrije extra training op basis van zelf gekozen oefeningen. */
-export function createCustomSession(data: AppData, name: string, items: PlanItem[], recovery: Recovery | null): Session {
+export function createCustomSession(data: AppData, name: string, items: PlanItem[], recovery: Recovery | null, location: Location = data.settings.location): Session {
   const now = Date.now();
   const exs = items.filter((it) => data.exercises[it.exerciseId])
     .map((it) => buildSessionExercise(data.exercises[it.exerciseId], it, data.sessions, data.settings, recovery));
-  return { id: uid(), planId: 'X', planName: name.trim() || 'Vrije training', date: today(), startedAt: now, endedAt: null, status: 'active', exercises: exs, note: '', recovery, current: 0, updatedAt: now };
+  return { id: uid(), planId: 'X', planName: name.trim() || 'Vrije training', date: today(), startedAt: now, endedAt: null, status: 'active', exercises: exs, note: '', recovery, current: 0, location, updatedAt: now };
 }
 
 /** Standaardinstellingen voor een oefening die aan een vrije training of schema wordt toegevoegd. */
@@ -139,14 +144,15 @@ export function defaultItem(ex: Exercise, s: Settings): PlanItem {
   return { id: uid(), exerciseId: ex.id, sets: iso ? 2 : 3, repMin: iso ? 10 : 8, repMax: iso ? 15 : 12, restSec: iso ? s.restIsolation : s.restCompound, warmupSets: iso ? 0 : 1, priority: iso ? 4 : 8 };
 }
 
-export function createSession(data: AppData, planId: PlanId, opts: { recovery: Recovery | null; skipIds: string[] }): Session {
+export function createSession(data: AppData, planId: PlanId, opts: { recovery: Recovery | null; skipIds: string[]; location?: Location }): Session {
   const plan = data.plans[planId];
+  const location = opts.location ?? data.settings.location;
   const now = Date.now();
-  const exs = plan.items
+  const exs = planItems(plan, location)
     .filter((it) => !opts.skipIds.includes(it.id) && data.exercises[it.exerciseId])
     .map((it) => buildSessionExercise(data.exercises[it.exerciseId], it, data.sessions, data.settings, opts.recovery));
   return {
     id: uid(), planId, planName: plan.name, date: today(), startedAt: now, endedAt: null, status: 'active',
-    exercises: exs, note: '', recovery: opts.recovery, current: 0, updatedAt: now,
+    exercises: exs, note: '', recovery: opts.recovery, current: 0, location, updatedAt: now,
   };
 }
