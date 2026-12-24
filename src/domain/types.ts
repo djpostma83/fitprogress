@@ -76,6 +76,8 @@ export interface Settings {
   syncAccount: boolean;
   /** Training C meenemen in de vaste rotatie (A → B → C). */
   useC: boolean;
+  /** Warming-upsets per oefening tonen en meetellen. */
+  warmups: boolean;
   /** Laatst gekozen trainingsplek. */
   location: Location;
   /** Bij het opstarten vragen waar je traint. */

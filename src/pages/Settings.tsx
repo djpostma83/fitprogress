@@ -57,6 +57,8 @@ export function SettingsPage() {
         <Field label="Trainingen per week (doel)">
           <Segmented label="Weekdoel" value={st.weeklyGoal} onChange={(v) => updateSettings({ weeklyGoal: v })} options={[1, 2, 3, 4].map((n) => ({ value: n, label: `${n}×` }))} />
         </Field>
+        <Toggle label="Warming-upsets tonen" checked={st.warmups} onChange={(v) => updateSettings({ warmups: v })}
+          hint="Uit: je begint direct met je werksets; warm zelf even op met een lege stang of licht gewicht. Aan: de app rekent per oefening opbouwsets voor je uit (vanaf je volgende training)." />
         <Toggle label="Bij het opstarten vragen: thuis of sportschool" checked={st.askLocation} onChange={(v) => updateSettings({ askLocation: v })}
           hint={`Nu ingesteld: ${st.location === 'home' ? 'thuis' : 'sportschool'}. Je kunt ook wisselen op het dashboard, bij Train en bij Schema.`} />
         <Toggle label="Training C in vaste rotatie (A → B → C)" checked={st.useC}

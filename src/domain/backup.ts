@@ -134,6 +134,7 @@ export function checkBackup(text: string): ImportCheck {
   if (!['beginner', 'gemiddeld', 'gevorderd'].includes(settings.level)) settings.level = 'gemiddeld';
   if (settings.location !== 'home') settings.location = 'gym';
   settings.askLocation = settings.askLocation !== false;
+  settings.warmups = settings.warmups === true;
   const up = upgradePlans(plans, num(settings.planVersion, 0)!);
   settings.planVersion = PLAN_VERSION;
   return { ok: errors.length === 0, errors, warnings, data: { settings, plans: up.plans, templates: { list: templates, updatedAt: 0 }, exercises: allEx, sessions }, summary: summarize(sessions, allEx) };

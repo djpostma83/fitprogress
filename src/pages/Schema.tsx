@@ -23,7 +23,8 @@ export function SchemaPage() {
   const [loc, setLoc] = useState<Location>(data.settings.location);
   const plan = data.plans[pid];
   const items = planItems(plan, loc);
-  const est = estimateMinutes(items);
+  const wu = data.settings.warmups;
+  const est = estimateMinutes(items, wu);
   const warnings = planWarnings(data, loc);
 
   const update = (next: PlanItem[], extra: Partial<Plan> = {}) => savePlan({ ...plan, ...extra, ...(loc === 'home' ? { homeItems: next } : { items: next }) });
@@ -76,7 +77,7 @@ export function SchemaPage() {
                 <span className="num mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface2 font-semibold">{i + 1}</span>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2"><b className="text-[17px]">{ex?.name ?? 'Onbekend'}</b>{ex && <Badge tone="blue">{MUSCLE_LABEL[ex.primary]}</Badge>}{ex?.kind === 'isolation' && <Badge>isolatie</Badge>}</div>
-                  <p className="num mt-0.5 text-sm text-mute">{it.sets} × {it.repMin}–{it.repMax} · rust {mmss(it.restSec)} · {it.warmupSets ? `${it.warmupSets} warming-up` : 'geen warming-up'} · ±{Math.round(estimateItemMinutes(it))} min</p>
+                  <p className="num mt-0.5 text-sm text-mute">{it.sets} × {it.repMin}–{it.repMax} · rust {mmss(it.restSec)}{wu ? ` · ${it.warmupSets ? `${it.warmupSets} warming-up` : 'geen warming-up'}` : ''} · ±{Math.round(estimateItemMinutes(it, wu))} min</p>
                   {ex && ex.alternatives.length > 0 && <p className="mt-0.5 text-[13px] text-mute">Alternatieven: {ex.alternatives.map((a) => data.exercises[a]?.name).filter(Boolean).join(', ')}</p>}
                 </div>
               </div>
@@ -155,9 +156,9 @@ function ItemEditor({ item, isNew, loc, onClose, onSave }: { item: PlanItem; isN
         <Field label="Rusttijd tussen sets" hint="Kracht (≤6 herh.): 2–3 min · Hypertrofie: 1,5–2 min · Isolatie: 1–1,5 min">
           <Segmented label="Rusttijd" value={it.restSec} onChange={(v) => setIt({ ...it, restSec: v })} options={[60, 75, 90, 120, 150, 180, 240].map((s) => ({ value: s, label: mmss(s) }))} />
         </Field>
-        <Field label="Warming-upsets" hint="Worden automatisch berekend op basis van je werkgewicht en tellen niet mee in je voortgang.">
+        {data.settings.warmups && (<Field label="Warming-upsets" hint="Worden automatisch berekend op basis van je werkgewicht en tellen niet mee in je voortgang.">
           <Segmented label="Warming-upsets" value={it.warmupSets} onChange={(v) => setIt({ ...it, warmupSets: v })} options={[0, 1, 2, 3, 4].map((n) => ({ value: n, label: String(n) }))} />
-        </Field>
+        </Field>)}
         <Field label="Prioriteit bij tijdgebrek" hint="Bij weinig tijd vallen oefeningen met de laagste prioriteit als eerste af.">
           <Segmented label="Prioriteit" value={it.priority <= 4 ? 3 : it.priority <= 7 ? 6 : 9} onChange={(v) => setIt({ ...it, priority: v })} options={[{ value: 3, label: 'Laag' }, { value: 6, label: 'Middel' }, { value: 9, label: 'Hoog' }]} />
         </Field>

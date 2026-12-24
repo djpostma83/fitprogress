@@ -21,8 +21,8 @@ export function Dashboard({ go }: { go: (h: string) => void }) {
   const activePlans = plansFor(data);
   const plan = data.plans[next];
   const items = planItems(plan, data.settings.location);
-  const skip = itemsToSkip(items, data.settings.availableMinutes);
-  const est = estimateMinutes(items.filter((i) => !skip.includes(i.id)));
+  const skip = itemsToSkip(items, data.settings.availableMinutes, data.settings.warmups);
+  const est = estimateMinutes(items.filter((i) => !skip.includes(i.id)), data.settings.warmups);
   const last = done[done.length - 1];
   const ws = weekStart(today());
   const week = done.filter((s) => s.date >= ws);

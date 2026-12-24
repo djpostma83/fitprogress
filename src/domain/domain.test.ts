@@ -103,12 +103,18 @@ describe('planning', () => {
   it('nieuwe sessie vult vorig gewicht in, niet automatisch het verhoogde', () => {
     const data = { ...D, sessions: [sess('2026-12-01', 'bench', [[60, 8], [60, 8], [60, 8]])] };
     data.sessions[0].exercises[0].repMin = 5;
-    const s = createSession(data, 'A', { recovery: null, skipIds: [] });
+    const s = createSession({ ...data, settings: { ...data.settings, warmups: true } }, 'A', { recovery: null, skipIds: [] });
     const b = s.exercises.find((e) => e.exerciseId === 'bench')!;
     expect(b.suggestion?.rule).toBe('increase');
     expect(b.suggestion?.weight).toBe(62.5);
     expect(b.sets.filter((x) => x.kind === 'work').every((x) => x.weight === 60)).toBe(true);
     expect(b.sets.filter((x) => x.kind === 'warmup').length).toBe(2);
+  });
+  it('warming-upsets staan standaard uit: geen opwarmsets en kortere duur', () => {
+    expect(D.settings.warmups).toBe(false);
+    const s = createSession(D, 'A', { recovery: null, skipIds: [] });
+    expect(s.exercises.flatMap((e) => e.sets).some((x) => x.kind === 'warmup')).toBe(false);
+    expect(estimateMinutes(D.plans.A.items, false)).toBeLessThan(estimateMinutes(D.plans.A.items, true));
   });
 });
 

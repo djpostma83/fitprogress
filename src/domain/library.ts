@@ -226,6 +226,7 @@ export function defaultSettings(now = 0): Settings {
     onboarded: false,
     useC: false,
     location: 'gym',
+    warmups: false,
     askLocation: true,
     planVersion: 0,
     backupEveryDays: 28,

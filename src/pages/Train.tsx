@@ -36,10 +36,11 @@ function StartScreen() {
   const isFree = choice === 'X';
   const loc = data.settings.location;
   const items = isFree ? free.items : planItems(data.plans[choice], loc);
-  const est = estimateMinutes(items);
+  const wu = data.settings.warmups;
+  const est = estimateMinutes(items, wu);
   const over = !isFree && est > minutes + 3;
-  const skip = over && shorten ? itemsToSkip(items, minutes) : [];
-  const estAfter = estimateMinutes(items.filter((i) => !skip.includes(i.id)));
+  const skip = over && shorten ? itemsToSkip(items, minutes, wu) : [];
+  const estAfter = estimateMinutes(items.filter((i) => !skip.includes(i.id)), wu);
   const hasRec = recovery.sleep != null || recovery.energy != null || recovery.fatigue != null;
   const warnings = readinessWarnings(data.sessions, hasRec ? recovery : null);
   const start = () => {
@@ -69,7 +70,7 @@ function StartScreen() {
                 {id === rec && <Badge tone="accent">Aanbevolen</Badge>}
               </div>
               <div className="font-semibold">{p.name}</div>
-              <p className="mt-1 text-sm text-mute">{pi.length} oefeningen · ±{Math.round(estimateMinutes(pi))} min</p>
+              <p className="mt-1 text-sm text-mute">{pi.length} oefeningen · ±{Math.round(estimateMinutes(pi, wu))} min</p>
             </button>
           );
         })}
@@ -85,7 +86,7 @@ function StartScreen() {
         <Card>
           <h2 className="text-lg">Beschikbare tijd vandaag</h2>
           <div className="mt-3"><Segmented label="Beschikbare tijd" value={minutes} onChange={setMinutes} options={[45, 60, 75, 90].map((m) => ({ value: m, label: `${m} min` }))} /></div>
-          <p className="mt-3 text-sm text-mute">Geschatte duur: <b className="text-ink">±{Math.round(est)} min</b> inclusief warming-up en rust.</p>
+          <p className="mt-3 text-sm text-mute">Geschatte duur: <b className="text-ink">±{Math.round(est)} min</b> inclusief {wu ? 'warming-upsets en ' : ''}rust.</p>
           {over && (
             <div className="mt-3 rounded-xl bg-surface2 p-3">
               <label className="flex items-start gap-3 text-[15px]">
@@ -132,7 +133,7 @@ function FreeBuilder({ data, loc, value, onChange }: { data: AppData; loc: Locat
   const patch = (i: number, p: Partial<PlanItem>) => set(value.items.map((x, j) => (j === i ? { ...x, ...p } : x)));
   const add = (id: string) => { const ex = data.exercises[id]; if (ex) set([...value.items, defaultItem(ex, data.settings)]); setPick(''); };
   const templates = data.templates.list;
-  const est = estimateMinutes(value.items);
+  const est = estimateMinutes(value.items, data.settings.warmups);
   const saveAsTemplate = () => {
     const t = saveTemplate(value.name || 'Vrije training', value.items, value.templateId);
     onChange({ ...value, name: t.name, templateId: t.id });
@@ -442,7 +443,7 @@ function ExerciseLogger({ data, session, index, onNext }: { data: AppData; sessi
         <div className="mt-3 flex flex-wrap gap-2">
           <Button size="sm" onClick={() => mutate((e) => { const last = [...e.sets].reverse().find((x) => x.kind === 'work'); e.sets.push({ id: uid(), kind: 'work', weight: last?.weight ?? null, reps: last?.reps ?? e.repMin, rir: null, done: false }); }, true)}>+ Set</Button>
           {work.some((s) => !s.done) && <Button size="sm" onClick={() => mutate((e) => { const i = e.sets.map((x) => x.kind === 'work' && !x.done).lastIndexOf(true); if (i >= 0) e.sets.splice(i, 1); }, true)}>− Set</Button>}
-          <Button size="sm" onClick={() => mutate((e) => { e.sets.unshift({ id: uid(), kind: 'warmup', weight: null, reps: 8, rir: null, done: false }); }, true)}>+ Warming-up</Button>
+          {settings.warmups && <Button size="sm" onClick={() => mutate((e) => { e.sets.unshift({ id: uid(), kind: 'warmup', weight: null, reps: 8, rir: null, done: false }); }, true)}>+ Warming-up</Button>}
           <Button size="sm" variant="ghost" onClick={() => setShowNote(!showNote)}>{showNote ? 'Verberg notitie' : 'Notitie'}</Button>
           {!allDone && !se.skipped && <Button size="sm" variant="ghost" onClick={() => { mutate((e) => { e.skipped = true; }, true); onNext(); }}>Overslaan</Button>}
           {se.skipped && <Button size="sm" variant="ghost" onClick={() => mutate((e) => { e.skipped = false; }, true)}>Toch doen</Button>}

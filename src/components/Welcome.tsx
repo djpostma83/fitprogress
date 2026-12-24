@@ -46,8 +46,8 @@ export function Welcome() {
         <>
           <p>Je wisselt twee trainingen af, met minstens 48 uur rust ertussen. Bijvoorbeeld maandag en donderdag.</p>
           <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
-            <div className="rounded-xl bg-surface2 p-3"><b className="block text-base">Training A · Kracht</b>Zware basisoefeningen, 5–10 herhalingen, ±{Math.round(estimateMinutes(plans.A.items))} min</div>
-            <div className="rounded-xl bg-surface2 p-3"><b className="block text-base">Training B · Hypertrofie</b>Meer herhalingen en isolatiewerk, ±{Math.round(estimateMinutes(plans.B.items))} min</div>
+            <div className="rounded-xl bg-surface2 p-3"><b className="block text-base">Training A · Kracht</b>Zware basisoefeningen, 5–10 herhalingen, ±{Math.round(estimateMinutes(plans.A.items, settings.warmups))} min</div>
+            <div className="rounded-xl bg-surface2 p-3"><b className="block text-base">Training B · Hypertrofie</b>Meer herhalingen en isolatiewerk, ±{Math.round(estimateMinutes(plans.B.items, settings.warmups))} min</div>
           </div>
           <p className="mt-4 mb-2 font-semibold">Wat is je trainingsniveau?</p>
           <Segmented label="Trainingsniveau" value={settings.level} onChange={(v: Level) => updateSettings({ level: v })} options={(Object.keys(LEVEL_LABEL) as Level[]).map((k) => ({ value: k, label: LEVEL_LABEL[k] }))} />

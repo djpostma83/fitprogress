@@ -9,22 +9,22 @@ const WORK_SET_SEC = 45;  // uitvoering van een werkset
 const WARMUP_SEC = 75;    // opwarmset incl. korte pauze
 const SETUP_SEC = 90;     // wisselen/instellen per oefening
 
-export function estimateItemMinutes(it: Pick<PlanItem, 'sets' | 'restSec' | 'warmupSets'>) {
-  return (it.warmupSets * WARMUP_SEC + it.sets * WORK_SET_SEC + Math.max(0, it.sets - 1) * it.restSec + it.restSec * 0.5 + SETUP_SEC) / 60;
+export function estimateItemMinutes(it: Pick<PlanItem, 'sets' | 'restSec' | 'warmupSets'>, withWarmups = true) {
+  return ((withWarmups ? it.warmupSets : 0) * WARMUP_SEC + it.sets * WORK_SET_SEC + Math.max(0, it.sets - 1) * it.restSec + it.restSec * 0.5 + SETUP_SEC) / 60;
 }
-export function estimateMinutes(items: Pick<PlanItem, 'sets' | 'restSec' | 'warmupSets'>[]) {
-  return items.reduce((a, it) => a + estimateItemMinutes(it), 0) + 5; // + algemene warming-up
+export function estimateMinutes(items: Pick<PlanItem, 'sets' | 'restSec' | 'warmupSets'>[], withWarmups = true) {
+  return items.reduce((a, it) => a + estimateItemMinutes(it, withWarmups), 0) + 5; // + algemene warming-up
 }
 
 /** Welke oefeningen vallen af om binnen de beschikbare tijd te blijven (laagste prioriteit, achteraan eerst). */
-export function itemsToSkip(items: PlanItem[], minutes: number): string[] {
+export function itemsToSkip(items: PlanItem[], minutes: number, withWarmups = true): string[] {
   const skip: string[] = [];
   const order = items.map((it, i) => ({ it, i })).sort((a, b) => a.it.priority - b.it.priority || b.i - a.i);
-  let total = estimateMinutes(items);
+  let total = estimateMinutes(items, withWarmups);
   for (const { it } of order) {
     if (total <= minutes || items.length - skip.length <= 3) break;
     skip.push(it.id);
-    total -= estimateItemMinutes(it);
+    total -= estimateItemMinutes(it, withWarmups);
   }
   return skip;
 }
@@ -66,7 +66,7 @@ export function planWarnings(data: AppData, loc: Location = data.settings.locati
   for (const p of plans) {
     const sets = p.items.reduce((a, it) => a + it.sets, 0);
     if (sets > 25) out.push({ level: 'hoog', text: `Training ${p.id} heeft ${sets} werksets. Dat is veel voor één training; overweeg sets te schrappen.` });
-    const min = estimateMinutes(p.items);
+    const min = estimateMinutes(p.items, data.settings.warmups);
     if (min > data.settings.availableMinutes + 5)
       out.push({ level: 'let-op', text: `Training ${p.id} duurt naar schatting ${Math.round(min)} minuten, langer dan je ${data.settings.availableMinutes} beschikbare minuten. Bij het starten kun je de training automatisch laten inkorten.` });
     if (p.items.some((it) => it.repMin > it.repMax)) out.push({ level: 'hoog', text: `Training ${p.id} bevat een oefening waarbij het minimum aantal herhalingen hoger is dan het maximum.` });
@@ -122,7 +122,7 @@ export function buildSessionExercise(ex: Exercise, it: Pick<PlanItem, 'id' | 'se
   const sg = suggest({ exercise: ex, repMin: it.repMin, repMax: it.repMax, plannedSets: it.sets, sessions, settings, recoveryToday: recovery });
   // Vooringevuld met het gewicht van de vorige training: verhogen gebeurt pas na bevestiging.
   const w = sg.previousWeight;
-  const wu = warmups(w, it.warmupSets, ex, settings);
+  const wu = warmups(w, settings.warmups ? it.warmupSets : 0, ex, settings);
   const sets: SetLog[] = [
     ...wu.map((x) => ({ id: uid(), kind: 'warmup' as const, weight: x.weight, reps: x.reps, rir: null, done: false })),
     ...Array.from({ length: it.sets }, () => ({ id: uid(), kind: 'work' as const, weight: w, reps: sg.reps, rir: null, done: false })),
